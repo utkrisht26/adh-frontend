@@ -1,34 +1,43 @@
 {
-  "name": "frontend",
+  "name": "adh-frontend",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:mock": "vite --mode mock",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "preview": "vite preview",
-    "gen:api": "cd ../AgenticDatasetHarness && uv run python -c \"import json; from adh.service.app import create_app; print(json.dumps(create_app().openapi()))\" > ../adh-frontend/openapi.json && cd ../adh-frontend && npx openapi-typescript openapi.json --output src/lib/api-types.ts"
+    "gen:api": "node scripts/gen-api.mjs"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "^5.0.17",
-    "@fontsource/ibm-plex-sans": "^5.0.19",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
     "@tanstack/react-query": "^5.28.14",
     "ajv": "^8.20.0",
-    "lucide-react": "^0.363.0",
+    "lucide-react": "^1.88.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-markdown": "^9.0.1",
     "react-router-dom": "^6.22.3"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
     "@types/node": "^24.13.2",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
+    "jsdom": "^31.0.1",
     "openapi-typescript": "^6.7.5",
     "oxlint": "^1.71.0",
     "typescript": "~6.0.2",
-    "vite": "^8.1.1"
+    "vite": "^8.1.1",
+    "vitest": "^5.1.2"
   }
 }

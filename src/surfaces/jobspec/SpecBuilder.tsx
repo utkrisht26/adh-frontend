@@ -3,27 +3,29 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../lib/api';
 import type { JobSpec, JobSpecSaved, SpecBuilderSchema, SpecIssue, SpecValidationResult } from '../../lib/api';
-import { Button } from '../../components/ui/Button';
+import { Button, Callout, ErrorState, LoadingState, PageHeader, Segmented } from '../../components/ui';
+import { Vial } from '../../components/Rack';
 import { SpecField } from './SpecField';
 import { changeAt, fieldId, schemaValidator } from './schema';
 import type { Draft, SchemaNode } from './schema';
-import './SpecBuilder.css';
 
 interface Props { initialSpec?: JobSpec | JobSpecSaved; sourceRunId?: string; }
 const DRAFT_KEY = 'adh_jobspec_draft_v1';
+const PROFILE_GLYPH: Record<string, string> = { text: 'Aa', code: '{ }', image: '◩', video: '▷' };
+const PROFILE_HINT: Record<string, string> = { text: 'Questions with grounded answers', code: 'Functions that must pass tests', image: 'Pictures with checked captions', video: 'Clips with timed captions' };
 const SECTIONS = [
-  { title: 'Goal & content', fields: ['name', 'description', 'motivation', 'intended_uses', 'out_of_scope_uses', 'task_categories', 'languages', 'modality'] },
-  { title: 'Records & verification', fields: ['target_size', 'verifiability_tier', 'record_schema_ref', 'judge_config'] },
-  { title: 'Discovery & source policy', fields: ['discovery', 'allowed_licenses', 'pii_policy'] },
-  { title: 'Generation & diversity', fields: ['generator_models', 'generation_params', 'diversity_strategy', 'dedup_policy'] },
-  { title: 'Delivery & evaluation', fields: ['splits', 'decontaminate_against', 'output_format', 'delivery_layout', 'output_license', 'distribution_target', 'maintainer', 'emit_datasheet'] },
-  { title: 'Budgets & identifiers', fields: ['limits', 'job_id'] },
+  { title: 'Goal', fields: ['name', 'description', 'motivation', 'intended_uses', 'out_of_scope_uses', 'task_categories', 'languages', 'modality'] },
+  { title: 'Records and verification', fields: ['target_size', 'verifiability_tier', 'record_schema_ref', 'judge_config'] },
+  { title: 'Sources', fields: ['discovery', 'allowed_licenses', 'pii_policy'] },
+  { title: 'Generation', fields: ['generator_models', 'generation_params', 'diversity_strategy', 'dedup_policy'] },
+  { title: 'Delivery', fields: ['splits', 'decontaminate_against', 'output_format', 'delivery_layout', 'output_license', 'distribution_target', 'maintainer', 'emit_datasheet'] },
+  { title: 'Budget', fields: ['limits', 'job_id'] },
 ];
 
 export function SpecBuilder(props: Props) {
   const query = useQuery({ queryKey: ['spec-builder-schema'], queryFn: api.getSpecBuilder, staleTime: 60_000 });
-  if (query.isPending) return <div className="empty-state" role="status">Loading Job Spec contract…</div>;
-  if (query.isError) return <div className="callout-error" role="alert"><div><p>Could not load the Job Spec contract: {query.error.message}</p><Button onClick={() => query.refetch()}>Retry</Button></div></div>;
+  if (query.isPending) return <LoadingState label="Loading the job spec form" rows={8} />;
+  if (query.isError) return <div className="stack"><PageHeader title={props.sourceRunId ? 'Edit and run again' : 'New run'} back={{ to: '/runs', label: 'Runs' }} /><ErrorState title="Couldn’t load the job spec form from the server" error={query.error} retry={() => void query.refetch()} /></div>;
   return <Editor key={props.sourceRunId ?? 'new'} {...props} contract={query.data} />;
 }
 
@@ -92,7 +94,7 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
       if (action === 'export') {
         const url = URL.createObjectURL(new Blob([report.yaml_text ?? ''], { type: 'application/yaml' }));
         const a = document.createElement('a'); a.href = url; a.download = `${String(draft.name || 'job-spec').replace(/[^a-z0-9_-]+/gi, '-')}.yaml`; a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000); setNotice('Validated YAML exported.');
+        setTimeout(() => URL.revokeObjectURL(url), 1000); setNotice('Spec is valid. YAML downloaded.');
       }
       if (action === 'start') {
         const validated = report.spec as JobSpec;
@@ -131,65 +133,109 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
     } catch { setFailure('The saved draft could not be restored. Import a YAML file instead.'); }
   }
 
-  return <div className="spec-builder">
-    <div className="screen-head"><div><h1 className="screen-title">{sourceRunId ? 'Edit & restart job' : 'Job Spec Builder'}</h1>
-      {sourceRunId && <p className="screen-subtitle">Creates a new run from <span className="mono">{sourceRunId}</span>.</p>}</div></div>
-    <div className="spec-toolbar">
-      <Button disabled={busy} onClick={() => setMode('form')} aria-pressed={mode === 'form'}>Guided form</Button>
-      <Button disabled={busy} onClick={() => setMode('yaml')} aria-pressed={mode === 'yaml'}>Import / preview YAML</Button>
-      <Button disabled={busy} onClick={saveDraft}>Save draft</Button>
-      <Button disabled={busy} onClick={restoreDraft}>Restore draft</Button>
+  function applyProfile(modality: string) {
+    const profile = contract.profiles.find((p) => p.modality === modality);
+    if (!profile) return;
+    const media = ['image', 'video'].includes(profile.modality);
+    const discovery = (draft.discovery ?? {}) as Draft;
+    replaceDraft({ ...draft, modality: profile.modality, record_schema_ref: profile.record_schema_ref,
+      verifiability_tier: profile.verifiability_tier,
+      judge_config: profile.verifiability_tier >= 2 ? draft.judge_config ?? contract.defaults.judge_config : null,
+      discovery: { ...discovery, channels: media ? ['media'] : ['datasets', 'web', 'synthesis'] },
+    });
+  }
+
+  const sectionErrors = (fields: readonly string[]) => issues.filter((e) => fields.includes(String((e.path ?? [])[0]))).length;
+  const startLabel = sourceRunId ? 'Start new run' : 'Start discovery';
+  const discovery = (draft.discovery ?? {}) as Draft;
+  const channels = Array.isArray(discovery.channels) ? (discovery.channels as string[]) : [];
+  const target = (draft.target_size ?? {}) as Draft;
+  const splits = draft.splits && typeof draft.splits === 'object' ? Object.keys(draft.splits as object) : [];
+  const steps = [
+    { label: 'Discover', text: channels.length ? `Searches ${channels.join(', ')}.` : 'Searches the channels in the spec.' },
+    { label: 'Approve', text: discovery.approval_gate === false ? 'Skipped. Every source found is gathered.' : 'Waits for you to choose sources.' },
+    { label: 'Gather', text: limits.max_pages_scraped ? `Up to ${Number(limits.max_pages_scraped).toLocaleString()} pages.` : 'Fetches the approved sources.' },
+    { label: 'Build', text: target.records ? `${Number(target.records).toLocaleString()} records, verified and judged.` : target.tokens ? `${Number(target.tokens).toLocaleString()} tokens of records.` : 'Generates and checks records.' },
+    { label: 'Ship', text: `${String(draft.output_format ?? 'Files')}${splits.length ? ` with ${splits.join(', ')} splits` : ''}.` },
+  ];
+  return <div className="spec">
+    <PageHeader
+      title={sourceRunId ? 'Edit and run again' : 'New run'}
+      back={sourceRunId ? { to: `/runs/${sourceRunId}`, label: 'Back to run' } : { to: '/runs', label: 'Runs' }}
+      meta={sourceRunId ? <span>Starts a new run from <span className="data">{sourceRunId}</span>. The original stays as it was.</span> : <span>Describe the dataset. Discovery runs first and waits for your approval before gathering anything.</span>}
+      actions={<>
+        <Button variant="ghost" disabled={busy} onClick={saveDraft}>Save draft</Button>
+        <Button variant="ghost" disabled={busy} onClick={restoreDraft}>Restore draft</Button>
+        <Segmented<'form' | 'yaml'> label="Editor" value={mode} onChange={(m) => !busy && setMode(m)} items={[{ value: 'form', label: 'Form' }, { value: 'yaml', label: 'YAML' }]} />
+      </>}
+    />
+    <div className="spec__messages">
+      {failure && <Callout title="Something went wrong" onDismiss={() => setFailure('')}>{failure}</Callout>}
+      {notice && <Callout tone="info" title={notice} onDismiss={() => setNotice('')} />}
+      {Object.values(contract.model_overrides).some((v) => v.length) && <Callout tone="human" title="The server overrides some model settings">
+        {Object.entries(contract.model_overrides).filter(([, v]) => v.length).map(([key, values]) => <p key={key}>{key.replaceAll('_', ' ')}: <span className="data">{values.join(', ')}</span></p>)}
+        <p>These take precedence over the model fields below.</p>
+      </Callout>}
+      {issues.length > 0 && <Callout title={`Fix ${issues.length} ${issues.length === 1 ? 'problem' : 'problems'} before starting`}>
+        <ul className="issues">{issues.map((e, i) => <li key={i}><button type="button" className="link" onClick={() => focusIssue(e)}>{(e.path ?? []).length ? <span className="data">{(e.path ?? []).join('.')}</span> : null} {e.message}</button></li>)}</ul>
+      </Callout>}
+      {result?.valid && <Callout tone="ok" title="Spec is valid">Schema and verification checks passed. Review the warnings, then start.</Callout>}
+      {result?.warnings?.length ? <Callout tone="human" title="Worth a look before starting"><ul className="issues">{result.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></Callout> : null}
     </div>
-    {failure && <div className="callout-error" role="alert">{failure}</div>}
-    {notice && <p role="status" className="spec-notice">{notice}</p>}
-    {Object.values(contract.model_overrides).some((v) => v.length) && <details className="spec-overrides"><summary>Deployment model overrides are active</summary>
-      {Object.entries(contract.model_overrides).filter(([, v]) => v.length).map(([key, values]) => <p key={key}><strong>{key.replaceAll('_', ' ')}:</strong> <span className="mono">{values.join(', ')}</span></p>)}
-      <p>These server settings take precedence over the model fields below.</p>
-    </details>}
-    {issues.length > 0 && <div className="spec-validation spec-validation--error" role="alert"><h2>Resolve {issues.length} validation {issues.length === 1 ? 'issue' : 'issues'}</h2><ul>{issues.map((e, i) => <li key={i}><button type="button" onClick={() => focusIssue(e)}>{(e.path ?? []).length ? `${(e.path ?? []).join('.')} — ` : ''}{e.message}</button></li>)}</ul></div>}
-    {result?.valid && <p className="spec-validation spec-validation--valid" role="status">Spec valid — schema and verification checks passed.</p>}
-    {result?.warnings?.length ? <div className="spec-warnings"><h2>Review before starting</h2><ul>{result.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></div> : null}
     <form noValidate onSubmit={(e) => { e.preventDefault(); void check(result?.valid ? 'start' : 'validate'); }}>
-      <fieldset disabled={busy} className="spec-editor">
-        {mode === 'yaml' ? <div className="spec-yaml">
-          <label htmlFor="spec-yaml-file">Import YAML or JSON file</label>
+      {mode === 'form' && <div className="profiles" role="group" aria-label="Start from">
+        <p className="profiles__label" aria-hidden="true">Start from</p>
+        <div className="profiles__grid">{contract.profiles.map((p) => <button key={p.modality} type="button" className="profile" aria-label={p.label} aria-pressed={draft.modality === p.modality} aria-describedby={`profile-${p.modality}`} disabled={busy} onClick={() => applyProfile(p.modality)}>
+          <span className="profile__glyph" aria-hidden="true">{PROFILE_GLYPH[p.modality] ?? p.modality.slice(0, 2)}</span>
+          <span className="profile__name">{p.label}</span>
+          <span className="profile__hint" id={`profile-${p.modality}`}>{PROFILE_HINT[p.modality] ?? `Tier ${p.verifiability_tier} checks`}</span>
+        </button>)}</div>
+        <p className="field__hint">Sets modality, record schema, verification tier and channels. Keeps everything else.</p>
+      </div>}
+      {mode === 'yaml' ? <fieldset disabled={busy} className="card spec__yaml">
+        <div className="field">
+          <label className="field__label" htmlFor="spec-yaml-file">Open a YAML or JSON file</label>
           <input id="spec-yaml-file" type="file" accept=".yaml,.yml,.json" onChange={async (e) => {
             const file = e.target.files?.[0];
             if (!file) return;
             if (file.size > 200_000) { setFailure('Choose a spec file smaller than 200 KB.'); return; }
-            try { setYaml(await file.text()); } catch { setFailure('Could not read the file.'); }
+            try { setYaml(await file.text()); } catch { setFailure('Couldn’t read that file.'); }
             e.target.value = '';
           }} />
-          <label htmlFor="spec-yaml">YAML document</label>
-          <textarea id="spec-yaml" rows={22} className="mono" spellCheck={false} value={yaml} onChange={(e) => setYaml(e.target.value)} />
-          <p className="spec-hint">Apply YAML to replace the form. Validate the form to refresh this preview.</p>
-          <Button type="button" disabled={!yaml.trim()} onClick={importYaml}>Apply YAML</Button>
-        </div> : <>
-          <div className="spec-profile"><label htmlFor="spec-profile">Use record settings for</label><select id="spec-profile" defaultValue="" onChange={(e) => {
-            const profile = contract.profiles.find((p) => p.modality === e.target.value);
-            if (!profile) return;
-            const media = ['image', 'video'].includes(profile.modality);
-            const discovery = (draft.discovery ?? {}) as Draft;
-            replaceDraft({ ...draft, modality: profile.modality, record_schema_ref: profile.record_schema_ref,
-              verifiability_tier: profile.verifiability_tier,
-              judge_config: profile.verifiability_tier >= 2 ? draft.judge_config ?? contract.defaults.judge_config : null,
-              discovery: { ...discovery, channels: media ? ['media'] : ['datasets', 'web', 'synthesis'] },
-            });
-            e.target.value = '';
-          }}><option value="">Choose a starting point…</option>{contract.profiles.map((p) => <option key={p.modality} value={p.modality}>{p.label}</option>)}</select>
-          <p className="spec-hint">Updates modality, schema, verification tier and discovery channels. Other fields are preserved.</p></div>
-          {SECTIONS.map((section, index) => <details className="spec-section" key={section.title} open={index < 2 || issues.some((e) => section.fields.includes(String((e.path ?? [])[0])))}>
-            <summary><span className="spec-section__number mono">{String(index + 1).padStart(2, '0')}</span>{section.title}</summary>
-            <div className="spec-section__body">{section.fields.map((name) => root.properties?.[name] && <SpecField key={`${epoch}-${name}`} root={root} node={root.properties[name]} path={[name]} value={draft[name]} onChange={update} onJson={editJson} raw={raw} issues={issues} required={root.required?.includes(name)} />)}</div>
-          </details>)}
-        </>}
-      </fieldset>
-      <div className="spec-actions">
-        <div className="spec-budget"><span>Ceilings</span><strong className="mono">{Number(limits.max_llm_tokens ?? 0).toLocaleString()} tokens · ${Number(limits.max_cost_usd ?? 0).toLocaleString()}</strong><small>Actual cost depends on provider reporting.</small></div>
-        <div className="spec-actions__buttons">
-          <Button type="button" disabled={busy} onClick={() => check('validate')}>Validate spec</Button>
-          <Button type="button" disabled={busy} onClick={() => check('export')}>Export YAML</Button>
-          <Button type="submit" variant="primary" disabled={busy || mode === 'yaml'}>{busy ? 'Working…' : !result?.valid ? 'Validate & review' : sourceRunId ? 'Restart with changes' : 'Start discovery'}</Button>
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="spec-yaml">YAML</label>
+          <textarea id="spec-yaml" rows={24} className="code-input" spellCheck={false} value={yaml} onChange={(e) => setYaml(e.target.value)} />
+          <p className="field__hint">Applying replaces everything in the form. Validating the form refreshes this view.</p>
+        </div>
+        <div><Button variant="primary" disabled={!yaml.trim()} onClick={importYaml}>Apply YAML to form</Button></div>
+      </fieldset> : <div className="spec__layout">
+        <nav className="spec__nav" aria-label="Spec sections">
+          <ol className="spec__toc">{SECTIONS.map((section) => { const n = sectionErrors(section.fields); return <li key={section.title}><a href={`#sec-${section.title}`} className={n > 0 ? 'spec__toc-bad' : undefined} onClick={(e) => { e.preventDefault(); document.getElementById(`sec-${section.title}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}><span className="spec__toc-dot" aria-hidden="true" />{section.title}{n > 0 && <span className="tab-count bad-count">{n}</span>}</a></li>; })}</ol>
+        </nav>
+        <fieldset disabled={busy} className="spec__sections">
+          {SECTIONS.map((section) => <section className="card spec__section" key={section.title} id={`sec-${section.title}`}>
+            <div className="card__head"><h2 className="card__title spec__section-title">{section.title}</h2></div>
+            <div className="card__body spec__fields">{section.fields.map((name) => root.properties?.[name] && <SpecField key={`${epoch}-${name}`} root={root} node={root.properties[name]} path={[name]} value={draft[name]} onChange={update} onJson={editJson} raw={raw} issues={issues} required={root.required?.includes(name)} />)}</div>
+          </section>)}
+        </fieldset>
+        <aside className="spec__next card" aria-label="What happens next">
+          <h2 className="card__title">What happens next</h2>
+          <ol className="next-steps">{steps.map((step) => <li key={step.label}><Vial state="todo" /><span><span className="next-steps__label">{step.label}</span><span className="next-steps__text">{step.text}</span></span></li>)}</ol>
+          <p className="spec__ceilings">Stops at {limits.max_cost_usd != null ? `$${Number(limits.max_cost_usd).toLocaleString()}` : 'no cost ceiling'}{limits.max_runtime_seconds ? ` or ${Math.round(Number(limits.max_runtime_seconds) / 60).toLocaleString()} minutes` : ''}, whichever comes first.</p>
+        </aside>
+      </div>}
+      <div className="actionbar">
+        <div className="actionbar__inner">
+          <div className="actionbar__status">{issues.length > 0
+            ? <span className="actionbar__msg actionbar__msg--bad"><span className="actionbar__dot" aria-hidden="true" />{issues.length} {issues.length === 1 ? 'problem' : 'problems'} to fix</span>
+            : result?.valid ? <span className="actionbar__msg actionbar__msg--ok"><span className="actionbar__dot" aria-hidden="true" />Valid. Ready to start.</span>
+            : <span className="actionbar__msg"><span className="faint">Ceilings</span> <strong className="num">{Number(limits.max_llm_tokens ?? 0).toLocaleString()} tokens</strong> <strong className="num">${Number(limits.max_cost_usd ?? 0).toLocaleString()}</strong></span>}</div>
+          <div className="toolbar">
+            <Button variant="ghost" disabled={busy} onClick={() => check('validate')}>Validate</Button>
+            <Button disabled={busy} onClick={() => check('export')}>Download YAML</Button>
+            <Button type="submit" variant="primary" disabled={busy || mode === 'yaml'}>{busy ? 'Working…' : !result?.valid ? 'Validate and review' : startLabel}</Button>
+          </div>
         </div>
       </div>
     </form>

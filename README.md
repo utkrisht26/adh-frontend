@@ -1,49 +1,50 @@
 # ADH Console
 
-React + TypeScript + Vite operator console for AgenticDatasetHarness.
+The operator console for [Dataset Harness](https://github.com/utkrisht26/DatasetHarness):
+write a job spec, approve the sources discovery finds, watch the run, and read the dataset
+report. React + TypeScript + Vite, talking to the backend's `adh serve` API.
+
+See [DESIGN.md](DESIGN.md) for the design system (Assay: vials, the sieve, Geist type, spring motion).
 
 ## Development
 
-Run the backend with `adh serve` on port 8000, then:
-
 ```sh
-npm install --legacy-peer-deps
-npm run dev
+npm install
+npm run dev        # proxies /api to adh serve on 127.0.0.1:8000 (override with ADH_API_URL)
+npm run dev:mock   # no backend needed: serves demo data from mock/fixtures.ts
 ```
 
-Vite proxies `/api` to the backend. `npm run build` produces `dist`, which the
-sibling backend can serve from the same origin. `npm run lint` runs Oxlint.
-The legacy peer option accommodates the existing lucide-react/React peer range.
+| Script | What it does |
+|---|---|
+| `npm run build` | Type-checks and builds `dist/`, which `adh serve` serves from `../adh-frontend/dist` |
+| `npm test` | Vitest + Testing Library |
+| `npm run lint` | Oxlint |
+| `npm run typecheck` | `tsc -b` |
+| `npm run gen:api` | Regenerates `openapi.json` and `src/lib/api-types.ts` from the backend. Looks for `../DatasetHarness`, or set `ADH_BACKEND_DIR`. Needs `uv`. Don't hand-edit those types. |
 
-## Job Spec Builder
+CI (`.github/workflows/ci.yml`) runs lint, type check, tests and build on every push to
+`main` and every pull request.
 
-`/spec` is the full contract-driven editor. `/discovery/new` and `/runs/:runId/edit`
-reuse it. Features include:
+## Layout
 
-- All Job Spec fields, nested source constraints, generation settings, and budgets.
-- Record profiles for text, code, image, and video with compatible local schemas.
-- Ajv validation against the server's JSON Schema, followed by server validation
-  of cross-field rules and schema/verification requirements.
-- YAML/JSON import, validated YAML export, and local browser draft save/restore.
-- Validation and warning review before discovery or restart; saved settings are
-  preserved when editing an existing run.
-
-The backend serves `GET /api/specs/schema`, `POST /api/specs/validate`, and
-`POST /api/specs/import`. Deployment model overrides are shown in the editor.
-Relative schema paths refer to files on the backend server.
-
-`npm run gen:api` refreshes the gateway contract snapshot in `openapi.json` and
-regenerates `src/lib/api-types.ts` from the sibling backend. Do not hand-edit those types.
+```
+src/
+  app/Shell.tsx          top bar, health, theme, auth banner
+  components/            ui primitives, the rack of vials (Rack.tsx) and the sieve (Sieve.tsx)
+  lib/                   API client and generated types, pipeline and format helpers
+  surfaces/              one folder per area: runs, datasets, crawl, jobspec, settings
+  styles/                tokens, base, ui, shell, surfaces
+mock/                    demo API used by dev:mock and the tests
+```
 
 ## Browser acceptance tests
 
-The sibling backend owns browser tests that connect the built frontend to its real
-API through TestClient, with offline discovery and crawl doubles. No external
-service or model is called. From `AgenticDatasetHarness`:
+The backend owns browser tests that drive the built console against its real API through
+TestClient, with offline doubles. From the backend checkout:
 
 ```sh
-ADH_FRONTEND_DIST=../adh-frontend/dist .venv/bin/pytest tests/test_spec_builder_browser.py -o addopts='' -q
+ADH_FRONTEND_DIST=../adh-frontend/dist uv run pytest tests/test_spec_builder_browser.py -o addopts='' -q
 ```
 
-Install Playwright Chromium first. Set `ADH_BROWSER_ARTIFACTS` to retain light/dark
-screenshots at 320, 768, 1024, and 1440 pixels.
+Install Playwright Chromium first. Set `ADH_BROWSER_ARTIFACTS` to keep light and dark
+screenshots at 320, 768, 1024 and 1440 pixels.

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { ChipInput } from '../../components/ui';
 import type { SpecIssue } from '../../lib/api';
 import { fieldId, resolveNode } from './schema';
 import type { SchemaNode, Draft } from './schema';
@@ -22,20 +22,11 @@ const HINTS: Record<string, string> = {
   approval_gate: 'Review discovered sources before acquisition begins.',
 };
 
-function Chips({ id, label, value, onChange }: { id: string; label: string; value: string[]; onChange: (v: string[]) => void }) {
-  const [pending, setPending] = useState('');
-  const add = () => {
-    const items = pending.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
-    if (items.length) onChange([...new Set([...value, ...items])]);
-    setPending('');
-  };
-  return <div className="spec-chips">
-    <div className="spec-chips__values">{value.map((item, i) => <span className="spec-chip" key={`${item}-${i}`}>
-      <span>{item}</span><button type="button" aria-label={`Remove ${item} from ${label}`} onClick={() => onChange(value.filter((_, n) => n !== i))}>×</button>
-    </span>)}</div>
-    <input id={id} value={pending} placeholder="Add a value, then press Enter" onChange={(e) => setPending(e.target.value)} onBlur={add}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }} />
-  </div>;
+/** snake_case → "Sentence case", keeping known acronyms. */
+function humanize(key: string): string {
+  const words = key.split('_').map((w) => ({ url: 'URL', pii: 'PII', llm: 'LLM', mb: 'MB', usd: 'USD', id: 'ID', ref: 'reference', s: '(s)' }[w] ?? w));
+  const text = words.join(' ').replace(' (s)', ' (seconds)');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 interface Props {
@@ -51,7 +42,7 @@ export function SpecField(props: Props) {
   const resolved = resolveNode(node, root);
   const key = path[path.length - 1];
   const id = fieldId(path);
-  const label = LABELS[key] ?? resolved.title ?? key.replaceAll('_', ' ');
+  const label = LABELS[key] ?? humanize(key);
   const nullable = node.anyOf?.some((n) => n.type === 'null');
   const errors = issues.filter((e) => (e.path ?? []).join('.') === path.join('.'));
   const described = `${id}-hint ${id}-errors`;
@@ -65,33 +56,33 @@ export function SpecField(props: Props) {
         <option value="records">Records</option><option value="tokens">Tokens</option>
       </select>
       <input {...shared} type="number" min={1} step={1} value={String(target[unit] ?? '')} onChange={(e) => onChange(path, { records: null, tokens: null, [unit]: e.target.value === '' ? '' : Number(e.target.value) })} />
-      {issues.filter((e) => (e.path ?? []).length > path.length && (e.path ?? [])[0] === 'target_size').map((e, i) => <span className="spec-error" key={i}>{e.message}</span>)}
+      {issues.filter((e) => (e.path ?? []).length > path.length && (e.path ?? [])[0] === 'target_size').map((e, i) => <span className="field__error" key={i}>{e.message}</span>)}
     </div>;
   } else if (resolved.type === 'object' && resolved.properties) {
     const object = (value ?? {}) as Draft;
     return <fieldset id={id} className="spec-group">
       <legend>{label}</legend>
-      <p id={`${id}-hint`} className="spec-hint">{HINTS[key] ?? resolved.description}</p>
-      {nullable && <label className="spec-toggle"><input type="checkbox" checked={value != null} onChange={(e) => onChange(path, e.target.checked ? {} : null)} /> Enable {label.toLowerCase()}</label>}
+      <p id={`${id}-hint`} className="field__hint">{HINTS[key] ?? resolved.description}</p>
+      {nullable && <label className="check"><input type="checkbox" checked={value != null} onChange={(e) => onChange(path, e.target.checked ? {} : null)} /> Enable {label.toLowerCase()}</label>}
       {(!nullable || value != null) && Object.entries(resolved.properties).map(([name, child]) =>
         <SpecField {...props} key={name} node={child} path={[...path, name]} value={object[name] ?? child.default} required={resolved.required?.includes(name)} />)}
-      <div id={`${id}-errors`}>{errors.map((e, i) => <p className="spec-error" key={i}>{e.message}</p>)}</div>
+      <div id={`${id}-errors`}>{errors.map((e, i) => <p className="field__error" key={i}>{e.message}</p>)}</div>
     </fieldset>;
   } else if (resolved.type === 'boolean') {
-    control = <label className="spec-toggle"><input {...shared} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(path, e.target.checked)} />{label}</label>;
+    control = <label className="check"><input {...shared} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(path, e.target.checked)} />{label}</label>;
   } else if (resolved.enum || key === 'verifiability_tier') {
     const choices = resolved.enum ?? [1, 2, 3];
     control = <select {...shared} value={value == null ? '' : String(value)} onChange={(e) => onChange(path, e.target.value === '' && nullable ? null : resolved.type === 'integer' ? Number(e.target.value) : e.target.value)}>
-      <option value="">{nullable ? 'Use default' : 'Select…'}</option>
+      <option value="">{nullable ? 'Server default' : 'Choose…'}</option>
       {choices.map((v) => <option key={v} value={v}>{key === 'verifiability_tier' ? ({ 1: '1 — Executable checks', 2: '2 — LLM judge panel', 3: '3 — Checks + judge panel' }[Number(v)]) : v}</option>)}
     </select>;
   } else if (resolved.type === 'array' && resolveNode(resolved.items ?? {}, root).type === 'string') {
     const items = Array.isArray(value) ? value.map(String) : [];
     const choices = resolveNode(resolved.items ?? {}, root).enum;
-    control = choices ? <div id={id} className="spec-choices">{choices.map((item) => <label key={item} className="spec-toggle"><input type="checkbox" checked={items.includes(String(item))} onChange={(e) => onChange(path, e.target.checked ? [...items, item] : items.filter((v) => v !== item))} />{item}</label>)}</div>
-      : <Chips id={id} label={label} value={items} onChange={(v) => onChange(path, v)} />;
+    control = choices ? <div id={id} className="spec-choices">{choices.map((item) => <label key={item} className="check"><input type="checkbox" checked={items.includes(String(item))} onChange={(e) => onChange(path, e.target.checked ? [...items, item] : items.filter((v) => v !== item))} />{item}</label>)}</div>
+      : <ChipInput id={id} label={label} value={items} onChange={(v) => onChange(path, v)} />;
   } else if (resolved.type === 'object' || resolved.type === 'array') {
-    control = <textarea {...shared} className="mono" rows={5} spellCheck={false} value={raw[path.join('.')] ?? JSON.stringify(value ?? {}, null, 2)} onChange={(e) => onJson(path, e.target.value)} />;
+    control = <textarea {...shared} className="code-input" rows={5} spellCheck={false} value={raw[path.join('.')] ?? JSON.stringify(value ?? {}, null, 2)} onChange={(e) => onJson(path, e.target.value)} />;
   } else if (resolved.type === 'number' || resolved.type === 'integer') {
     control = <input {...shared} type="number" step={resolved.type === 'integer' ? 1 : 'any'} min={resolved.minimum} max={resolved.maximum} value={value == null ? '' : String(value)} onChange={(e) => onChange(path, e.target.value === '' ? (nullable ? null : '') : Number(e.target.value))} />;
   } else if (key === 'description' || key === 'motivation') {
@@ -99,10 +90,10 @@ export function SpecField(props: Props) {
   } else {
     control = <input {...shared} type="text" value={String(value ?? '')} minLength={resolved.minLength} onChange={(e) => onChange(path, e.target.value === '' && nullable ? null : e.target.value)} />;
   }
-  return <div className="spec-field">
-    {resolved.type !== 'boolean' && <label htmlFor={id}>{label}{required && <span className="spec-required"> *</span>}</label>}
+  return <div className="field">
+    {resolved.type !== 'boolean' && <label className="field__label" htmlFor={id}>{label}{required && <span className="req" aria-label="required"> *</span>}</label>}
     {control}
-    <p className="spec-hint" id={`${id}-hint`}>{HINTS[key]}</p>
-    <div id={`${id}-errors`}>{errors.map((e, i) => <p className="spec-error" key={i}>{e.message}</p>)}</div>
+    {HINTS[key] ? <p className="field__hint" id={`${id}-hint`}>{HINTS[key]}</p> : <span id={`${id}-hint`} hidden />}
+    <div id={`${id}-errors`}>{errors.map((e, i) => <p className="field__error" key={i}>{e.message}</p>)}</div>
   </div>;
 }

@@ -1,119 +1,114 @@
+/* Assay tokens. See DESIGN.md.
+   Reagent (teal) is the machine at work. Ochre is a checkpoint waiting on a person.
+   Stain (rose) is something caught, dropped or failed. Everything else is ink. */
 :root {
+  --font-ui: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-data: 'Geist Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --bg: #f3f6f5;
+  --glow-1: rgb(20 184 201 / 0.1);
+  --glow-2: rgb(232 70 124 / 0.06);
+  --surface: #ffffff;
+  --surface-glass: rgb(255 255 255 / 0.78);
+  --sunken: rgb(14 27 25 / 0.04);
+  --sunken-2: rgb(14 27 25 / 0.07);
+  --line: rgb(14 27 25 / 0.07);
+  --line-strong: rgb(14 27 25 / 0.14);
+  --ink: #0e1b19;
+  --ink-2: #5a6b67;
+  --ink-3: #7c8b87;
+  --on-ink: #f3f6f5;
+
+  --reagent: #14b8c9;
+  --reagent-top: #2ccbda;
+  --reagent-deep: #0b8fa3;
+  --reagent-ink: #0a7c8c;
+  --reagent-weak: rgb(20 184 201 / 0.1);
+  --reagent-glow: rgb(20 184 201 / 0.45);
+
+  --ochre: #f0a81e;
+  --ochre-top: #f7bc45;
+  --ochre-deep: #d88a0a;
+  --ochre-ink: #8f5b00;
+  --ochre-weak: rgb(240 168 30 / 0.12);
+  --ochre-glow: rgb(240 168 30 / 0.55);
+
+  --stain: #e8467c;
+  --stain-top: #f06292;
+  --stain-deep: #c42a60;
+  --stain-ink: #b0244f;
+  --stain-weak: rgb(232 70 124 / 0.1);
+  --stain-card: linear-gradient(180deg, #fff0f5, #ffe3ec);
+
+  --grad-reagent: linear-gradient(180deg, var(--reagent-top), var(--reagent-deep));
+  --grad-reagent-x: linear-gradient(90deg, var(--reagent-top), var(--reagent-deep));
+  --grad-ochre: linear-gradient(180deg, var(--ochre-top), var(--ochre-deep));
+  --grad-ochre-x: linear-gradient(90deg, var(--ochre-top), var(--ochre-deep));
+  --grad-stain: linear-gradient(180deg, var(--stain-top), var(--stain-deep));
+  --grad-stain-x: linear-gradient(90deg, var(--stain-top), var(--stain-deep));
+  --grad-number: linear-gradient(180deg, var(--reagent), var(--reagent-ink));
+
+  --split-1: #14b8c9;
+  --split-2: #7fd6df;
+  --split-3: #f0a81e;
+  --split-4: #e8467c;
+
+  --shadow-card: 0 0 0 1px rgb(14 27 25 / 0.06), 0 1px 2px rgb(14 27 25 / 0.04), 0 12px 32px -16px rgb(14 27 25 / 0.16);
+  --shadow-lift: 0 0 0 1px rgb(14 27 25 / 0.06), 0 24px 48px -20px rgb(14 27 25 / 0.28);
+  --shadow-pill: 0 0 0 1px rgb(14 27 25 / 0.06), 0 2px 6px -2px rgb(14 27 25 / 0.14);
+  --shadow-ink: 0 10px 24px -10px rgb(14 27 25 / 0.55);
+  --shadow-pop: 0 0 0 1px rgb(14 27 25 / 0.07), 0 32px 64px -24px rgb(14 27 25 / 0.4);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--reagent);
+
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --bounce: cubic-bezier(0.22, 1.6, 0.36, 1);
+
+  --radius-xs: 6px;
+  --radius-s: 10px;
+  --radius-m: 14px;
+  --radius-l: 20px;
+  --radius-xl: 28px;
+
+  --text-xs: 0.75rem;
+  --text-s: 0.8125rem;
+  --text-m: 0.9375rem;
+  --text-l: 1.0625rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.875rem;
+  --text-display: clamp(2.25rem, 4.2vw, 3.5rem);
+
+  --content: 1344px;
   color-scheme: light;
-  --action: oklch(44% 0.085 210);
-  
-  /* Light theme defaults */
-  --paper: oklch(98.5% 0.004 90);
-  --surface: oklch(99.5% 0.003 90);
-  --surface-2: oklch(97% 0.004 90);
-  --ink: oklch(22% 0.01 80);
-  --ink-muted: oklch(46% 0.01 80);
-  --line: oklch(90% 0.005 80);
-  --accent: oklch(44% 0.085 210);
-  --accent-weak: oklch(60% 0.12 210 / 12%);
-
-  --kept: oklch(43% 0.10 150);
-  --kept-weak: oklch(62% 0.15 150 / 12%);
-  --dropped: oklch(43% 0.09 75);
-  --dropped-weak: oklch(70% 0.15 75 / 12%);
-  --pruned: oklch(45% 0.02 80);
-  --pruned-weak: oklch(58% 0.02 80 / 12%);
-  --failed: oklch(48% 0.17 25);
-  --failed-weak: oklch(58% 0.20 25 / 12%);
-  --saturated: oklch(55% 0.10 280);
-  --saturated-weak: oklch(55% 0.10 280 / 12%);
-  --running: var(--accent);
-  --running-weak: var(--accent-weak);
-
-  /* Radius */
-  --r-cell: 4px;
-  --r-panel: 8px;
-  --r-pill: 999px;
-  --r-flush: 0;
-
-  /* Shadows */
-  --shadow-1: 0 1px 2px oklch(0% 0 0 / 6%);
-
-  /* Motion */
-  --dur-fast: 120ms;
-  --dur: 180ms;
-  --dur-slow: 260ms;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    color-scheme: dark;
-    --paper: oklch(20% 0.008 90);
-    --surface: oklch(24% 0.008 90);
-    --surface-2: oklch(28% 0.008 90);
-    --ink: oklch(92% 0.006 90);
-    --ink-muted: oklch(68% 0.01 90);
-    --line: oklch(34% 0.01 90);
-    --accent: oklch(66% 0.10 210);
-    --accent-weak: oklch(66% 0.10 210 / 18%);
-
-    --kept: oklch(70% 0.14 150);
-    --kept-weak: oklch(70% 0.14 150 / 15%);
-    --dropped: oklch(78% 0.14 75);
-    --dropped-weak: oklch(78% 0.14 75 / 15%);
-    --pruned: oklch(62% 0.02 90);
-    --pruned-weak: oklch(62% 0.02 90 / 15%);
-    --failed: oklch(66% 0.18 25);
-    --failed-weak: oklch(66% 0.18 25 / 15%);
-    --saturated: oklch(66% 0.10 280);
-    --saturated-weak: oklch(66% 0.10 280 / 15%);
-    --running: var(--accent);
-    --running-weak: var(--accent-weak);
-
-    --shadow-1: 0 0 0 1px var(--line);
-  }
 }
 
 :root.dark {
+  --bg: #0a1211;
+  --glow-1: rgb(20 184 201 / 0.12);
+  --glow-2: rgb(232 70 124 / 0.07);
+  --surface: #111b1a;
+  --surface-glass: rgb(17 27 26 / 0.78);
+  --sunken: rgb(255 255 255 / 0.05);
+  --sunken-2: rgb(255 255 255 / 0.09);
+  --line: rgb(255 255 255 / 0.07);
+  --line-strong: rgb(255 255 255 / 0.15);
+  --ink: #e7f0ee;
+  --ink-2: #9db0ab;
+  --ink-3: #74867f;
+  --on-ink: #0a1211;
+
+  --reagent-ink: #4fd8e6;
+  --reagent-weak: rgb(20 184 201 / 0.14);
+  --ochre-ink: #f7bc45;
+  --ochre-weak: rgb(240 168 30 / 0.14);
+  --stain-ink: #ff7ea6;
+  --stain-weak: rgb(232 70 124 / 0.14);
+  --stain-card: linear-gradient(180deg, rgb(232 70 124 / 0.16), rgb(232 70 124 / 0.08));
+  --grad-number: linear-gradient(180deg, #5fe3f0, var(--reagent));
+
+  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.06), 0 12px 32px -16px rgb(0 0 0 / 0.6);
+  --shadow-lift: 0 0 0 1px rgb(255 255 255 / 0.08), 0 24px 48px -20px rgb(0 0 0 / 0.75);
+  --shadow-pill: 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 6px -2px rgb(0 0 0 / 0.5);
+  --shadow-ink: 0 10px 24px -10px rgb(0 0 0 / 0.7);
+  --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.08), 0 32px 64px -24px rgb(0 0 0 / 0.8);
   color-scheme: dark;
-  --paper: oklch(20% 0.008 90);
-  --surface: oklch(24% 0.008 90);
-  --surface-2: oklch(28% 0.008 90);
-  --ink: oklch(92% 0.006 90);
-  --ink-muted: oklch(68% 0.01 90);
-  --line: oklch(34% 0.01 90);
-  --accent: oklch(66% 0.10 210);
-  --accent-weak: oklch(66% 0.10 210 / 18%);
-
-  --kept: oklch(70% 0.14 150);
-  --kept-weak: oklch(70% 0.14 150 / 15%);
-  --dropped: oklch(78% 0.14 75);
-  --dropped-weak: oklch(78% 0.14 75 / 15%);
-  --pruned: oklch(62% 0.02 90);
-  --pruned-weak: oklch(62% 0.02 90 / 15%);
-  --failed: oklch(66% 0.18 25);
-  --failed-weak: oklch(66% 0.18 25 / 15%);
-  --saturated: oklch(66% 0.10 280);
-  --saturated-weak: oklch(66% 0.10 280 / 15%);
-  --running: var(--accent);
-  --running-weak: var(--accent-weak);
-
-  --shadow-1: 0 0 0 1px var(--line);
-}
-
-/* Space scale (4px base) — DESIGN §4.4 */
-:root {
-  --space-2: 2px;
-  --space-4: 4px;
-  --space-8: 8px;
-  --space-12: 12px;
-  --space-16: 16px;
-  --space-24: 24px;
-  --space-32: 32px;
-  --space-48: 48px;
-  --space-64: 64px;
-
-  /* Z-index scale — DESIGN §4.4 */
-  --z-base: 0;
-  --z-sticky: 10;
-  --z-jump: 20;
-  --z-dropdown: 100;
-  --z-modal: 1000;
-  --z-toast: 1100;
 }
