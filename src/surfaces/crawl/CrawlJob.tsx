@@ -55,7 +55,8 @@ export function CrawlJob() {
   if (job.isPending) return <LoadingState rows={6} />;
   if (!job.data) return <div className="stack"><PageHeader title="Crawl not found" back={{ to: '/crawl', label: 'Crawler' }} /><ErrorState title="Couldn’t load this crawl" error={job.error} retry={() => void job.refetch()} /></div>;
   const j = job.data;
-  const kept = j.n_pages;
+  // Older servers only published kept pages at the end; the event log knows sooner.
+  const kept = Math.max(j.n_pages ?? 0, counts.kept ?? 0);
   const dropped = (counts.dropped ?? 0) + (counts.pruned ?? 0);
 
   return <div className="stack crawl">
@@ -89,7 +90,7 @@ export function CrawlJob() {
         {!follow && <div className="trace__foot"><Button size="s" variant="ghost" onClick={() => setFollow(true)}><ArrowDown size={13} />Jump to newest</Button></div>}
       </Section>
       <Section title="Kept pages" className="crawl-pane" aside={<Segmented<SortKey> size="s" label="Sort kept pages" value={sort.key} onChange={k => setSort({ key: k, desc: k !== 'depth' })} items={[{ value: 'score', label: 'Score' }, { value: 'tokens', label: 'Tokens' }, { value: 'depth', label: 'Depth' }]} />}>
-        {pages.length === 0 ? <p className="trace__empty faint">No pages kept yet.</p> : <ul className="kept">{pages.map((p, i) => { let path = p.url; try { const u = new URL(p.url); path = u.pathname + u.search; } catch { /* keep raw */ }
+        {pages.length === 0 ? <p className="trace__empty faint">{kept > 0 ? `${kept} kept so far. Update the server to list them while the crawl runs.` : 'No pages kept yet.'}</p> : <ul className="kept">{pages.map((p, i) => { let path = p.url; try { const u = new URL(p.url); path = u.pathname + u.search; } catch { /* keep raw */ }
           return <li key={i}><button type="button" className="kept__item" onClick={() => setSelected(p)} title={p.url}>
             <span className="kept__path data">{middleTruncate(path, 52)}</span>
             <span className="kept__meta"><span className="kept__score num">{p.relevance_score == null ? '—' : p.relevance_score.toFixed(2).replace(/^0/, '')}</span><span>{(p.token_estimate ?? 0).toLocaleString()} tokens</span><span>depth {p.depth}</span></span>
