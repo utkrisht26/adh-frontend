@@ -4,7 +4,7 @@ import { ChevronDown, ExternalLink } from 'lucide-react';
 import { api, type PlanSourceOut, type RunOut } from '../../lib/api';
 import { groupSources } from '../../lib/runs';
 import { middleTruncate } from '../../lib/format';
-import { Button, Empty, ErrorState, Meter, Switch } from '../../components/ui';
+import { Button, CountUp, Empty, ErrorState, Kbd, Meter, Switch } from '../../components/ui';
 
 const isUrl = (s: string) => /^https?:\/\//.test(s);
 
@@ -61,22 +61,21 @@ export function ApprovalGate({ run, refetch }: { run: RunOut; refetch: () => voi
 
   return <div className="gate" ref={root}>
     <div className="gate__list">
-      <p className="gate__keys faint"><kbd>j</kbd><kbd>k</kbd> move <kbd>space</kbd> include or skip <kbd>a</kbd> include <kbd>x</kbd> skip <kbd>enter</kbd> details</p>
+      <p className="gate__keys"><Kbd>J</Kbd><Kbd>K</Kbd> move <span className="gate__gap" /><Kbd>space</Kbd> include or skip <span className="gate__gap" /><Kbd>A</Kbd> include <Kbd>X</Kbd> skip <span className="gate__gap" /><Kbd>enter</Kbd> details</p>
       {groups.map(({ aspect, sources: list }) => {
         const on = list.filter(s => selected.has(s.source_id)).length;
-        return <section key={aspect.aspect_id} className="aspect-group" aria-label={aspect.topic}>
+        return <section key={aspect.aspect_id} className="aspect-group card" aria-label={aspect.topic}>
           <header className="aspect-group__head">
             <div className="aspect-group__titles">
               <h3 className="aspect-group__title">{aspect.topic}</h3>
               {aspect.rationale && <p className="muted aspect-group__why">{aspect.rationale}</p>}
-              {!!aspect.keywords?.length && <div className="aspect-group__keys">{aspect.keywords.map(k => <span key={k} className="tag">{k}</span>)}</div>}
+              {!!aspect.keywords?.length && <div className="aspect-group__keys">{aspect.keywords.map(k => <span key={k} className="keyword">{k}</span>)}</div>}
             </div>
             <div className="aspect-group__count">
               <span className="num faint">{on} of {list.length}</span>
-              <Button size="s" variant="ghost" onClick={() => setSelected(s => { const n = new Set(s); const all = on === list.length; list.forEach(x => (all ? n.delete(x.source_id) : n.add(x.source_id))); return n; })}>{on === list.length ? 'Skip all' : 'Include all'}</Button>
+              <Button size="s" onClick={() => setSelected(s => { const n = new Set(s); const all = on === list.length; list.forEach(x => (all ? n.delete(x.source_id) : n.add(x.source_id))); return n; })}>{on === list.length ? 'Skip all' : 'Include all'}</Button>
             </div>
           </header>
-          <div className="source-head" aria-hidden="true"><span /><span>Source</span><span>Relevance</span><span>Shape</span><span>Quality</span><span>Checks</span><span className="r">Est. records</span><span /></div>
           {list.map(s => <SourceRow key={s.source_id} source={s} on={selected.has(s.source_id)} open={expanded.has(s.source_id)} focused={focused === s.source_id}
             rowRef={el => { rows.current[s.source_id] = el; }}
             onFocus={() => setFocused(s.source_id)}
@@ -86,15 +85,18 @@ export function ApprovalGate({ run, refetch }: { run: RunOut; refetch: () => voi
       })}
     </div>
 
-    <aside className="decision" aria-label="Approval decision">
-      <h2 className="decision__title">Your decision</h2>
-      <dl className="decision__figures">
-        <div><dt>Sources included</dt><dd className="num"><strong>{chosen.length}</strong> <span className="faint">of {sources.length}</span></dd></div>
-        <div><dt>Estimated records</dt><dd className="num"><strong>{yieldTotal.toLocaleString()}</strong></dd></div>
-      </dl>
+    <aside className="decision card" aria-label="Approval decision">
+      <h2 className="sr-only">Your decision</h2>
+      <p className="decision__label">Estimated records</p>
+      <p className="big-number big-number--m decision__number"><CountUp value={yieldTotal} /></p>
+      <div className="decision__bar" aria-hidden="true">
+        {chosen.map(s => <span key={s.source_id} style={{ flexGrow: Math.max(1, s.estimated_yield) }} />)}
+        {synthesis.length > 0 && approveSynthesis && <span className="decision__bar-synth" title="Synthesis, not estimated" />}
+      </div>
+      <p className="decision__summary"><strong>{chosen.length} of {sources.length}</strong> sources{synthesis.length > 0 && approveSynthesis && <>, plus <strong className="human-text">synthesis</strong> for {synthesis.length} {synthesis.length === 1 ? 'aspect' : 'aspects'}</>}</p>
       {licenseIssues > 0 && <p className="decision__warn">{licenseIssues} included {licenseIssues === 1 ? 'source fails' : 'sources fail'} the license check.</p>}
       {synthesis.length > 0 && <div className="decision__synth">
-        <Switch checked={approveSynthesis} onChange={setApproveSynthesis} title={`Generate synthetic records for ${synthesis.length} ${synthesis.length === 1 ? 'aspect' : 'aspects'}`} description="Covers topics the sources can’t, using the generator models in the spec." />
+        <Switch tone="human" checked={approveSynthesis} onChange={setApproveSynthesis} title={`Generate synthetic records for ${synthesis.length} ${synthesis.length === 1 ? 'aspect' : 'aspects'}`} description="Covers topics the sources can’t, using the generator models in the spec." />
         <ul className="decision__synth-list">{synthesis.map(a => <li key={a.aspect_id}>{a.topic}</li>)}</ul>
       </div>}
       <div className="field">
@@ -103,11 +105,11 @@ export function ApprovalGate({ run, refetch }: { run: RunOut; refetch: () => voi
       </div>
       {approve.isError && <ErrorState title="Approval didn’t go through" error={approve.error} />}
       {cancel.isError && <ErrorState title="Couldn’t cancel the run" error={cancel.error} />}
-      <Button variant="primary" className="decision__go" disabled={busy || nothing} onClick={() => approve.mutate()}>
+      <Button variant="primary" size="l" className="decision__go" disabled={busy || nothing} onClick={() => approve.mutate()}>
         {approve.isPending ? 'Approving…' : chosen.length === 0 ? 'Approve synthesis only' : `Approve ${chosen.length} ${chosen.length === 1 ? 'source' : 'sources'}`}
       </Button>
       <Button variant="ghost" className="decision__cancel" disabled={busy} onClick={() => cancel.mutate()}>{cancel.isPending ? 'Cancelling…' : 'Cancel this run'}</Button>
-      <p className="faint decision__fine">Cost for gathering isn’t estimated. Token and cost ceilings in the spec still apply.</p>
+      <p className="faint decision__fine">Gathering cost isn’t estimated. The spec’s token and cost ceilings still apply.</p>
     </aside>
   </div>;
 }
@@ -116,17 +118,19 @@ function SourceRow({ source: s, on, open, focused, rowRef, onFocus, onToggle, on
   const name = s.title || s.locator;
   return <div className={`source${on ? '' : ' source--off'}${focused ? ' source--focus' : ''}${open ? ' source--open' : ''}`}>
     <div className="source__row" ref={rowRef} tabIndex={0} onFocus={onFocus} onClick={onToggle} role="group" aria-label={name}>
-      <span onClick={e => e.stopPropagation()}><input type="checkbox" checked={on} onChange={onToggle} aria-label={`Include ${name}`} /></span>
+      <span onClick={e => e.stopPropagation()} className="source__check"><input type="checkbox" checked={on} onChange={onToggle} aria-label={`Include ${name}`} /></span>
       <span className="source__id">
         <span className="source__title">{name}</span>
         <span className="source__loc"><span className="tag">{s.channel}</span><span className="data" title={s.locator}>{middleTruncate(s.locator, 64)}</span></span>
       </span>
-      <Meter value={s.score} label="Relevance" />
-      <Meter value={s.shape_match} label="Shape match" />
-      <Meter value={s.quality} label="Quality" />
+      <span className="source__meters">
+        <Meter value={s.score} label="relevance" />
+        <Meter value={s.shape_match} label="shape" />
+        <Meter value={s.quality} label="quality" />
+      </span>
       <span className="source__checks">
-        <span className={s.license_ok ? 'flag flag--ok' : 'flag flag--bad'} title={s.license ? `License: ${s.license}` : 'License unknown'}>{s.license_ok ? 'License' : 'License ✕'}</span>
-        <span className={s.freshness_ok ? 'flag flag--ok' : 'flag flag--bad'} title={s.published ? `Published ${s.published}` : undefined}>{s.freshness_ok ? 'Fresh' : 'Stale'}</span>
+        <span className={s.license_ok ? 'flag flag--ok' : 'flag flag--bad'} title={s.license ? `License: ${s.license}` : 'License unknown'}>{s.license_ok ? s.license || 'License' : s.license ? `${s.license}, check` : 'License unknown'}</span>
+        <span className={s.freshness_ok ? 'flag flag--ok' : 'flag flag--warn'} title={s.published ? `Published ${s.published}` : undefined}>{s.freshness_ok ? 'Fresh' : s.published ? `Stale, ${s.published.slice(0, 4)}` : 'Stale'}</span>
       </span>
       <span className="r num source__yield">{s.estimated_yield.toLocaleString()}</span>
       <button type="button" className="source__more" aria-expanded={open} aria-label={`Details for ${name}`} onClick={e => { e.stopPropagation(); onExpand(); }}><ChevronDown size={16} /></button>

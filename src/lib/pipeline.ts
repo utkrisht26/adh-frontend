@@ -13,7 +13,7 @@ export const STAGE_LABELS = ['Discover', 'Approve', 'Gather', 'Build', 'Ship'] a
  * run page (from GET /dataset); in lists it is left undefined. `reachedStage` lets
  * a stopped run mark the stage it stopped in when the caller can infer it.
  */
-export function runStages(status: string, opts: { hasDataset?: boolean; hasPlan?: boolean } = {}): Stage[] {
+export function runStages(status: string, opts: { hasDataset?: boolean | null; hasPlan?: boolean } = {}): Stage[] {
   const states: StageState[] = ['todo', 'todo', 'todo', 'todo', 'todo'];
   const notes: (string | undefined)[] = [];
   const fill = (n: number) => { for (let i = 0; i < n; i++) states[i] = 'done'; };
@@ -24,6 +24,7 @@ export function runStages(status: string, opts: { hasDataset?: boolean; hasPlan?
     case 'building': fill(3); states[3] = 'current'; notes[3] = 'Generating'; break;
     case 'succeeded':
       if (opts.hasDataset) { fill(5); notes[4] = 'Ready'; }
+      else if (opts.hasDataset === null) fill(3); // still checking whether a dataset exists
       else { fill(3); states[3] = 'waiting'; notes[3] = 'Ready to build'; }
       break;
     case 'failed':

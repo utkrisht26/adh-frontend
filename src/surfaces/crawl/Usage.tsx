@@ -16,7 +16,7 @@ export function Usage() {
       actions={<Button icon onClick={() => void q.refetch()} aria-label="Refresh usage" disabled={q.isFetching}><RotateCw size={15} className={q.isFetching ? 'spin' : ''} /></Button>} />
     {q.isError && <ErrorState title="Couldn’t load usage" error={q.error} retry={() => void q.refetch()} />}
     {q.isPending ? <LoadingState /> : llm && <>
-      <dl className="stats">
+      <dl className="stats stats--card">
         <Stat label="Tokens" value={formatNumber(llm.total_tokens)} />
         <Stat label="Input tokens" value={formatNumber(llm.total_input_tokens)} />
         <Stat label="Output tokens" value={formatNumber(llm.total_output_tokens)} />
@@ -30,7 +30,7 @@ export function Usage() {
           </div> : <p className="faint">No LLM calls yet. Crawls with the LLM judge show up here.</p>}
         </Section>
         <Section title="Crawls by status" aside={`${total} total`} flush>
-          {jobs.length ? <table className="table"><tbody>{jobs.map(([s, n]) => <tr key={s}><td><StatusBadge status={s} label={statusLabel(s)} /></td><td className="r num">{n}</td></tr>)}</tbody></table> : <p className="section__body faint">No crawls yet.</p>}
+          {jobs.length ? <table className="table"><tbody>{jobs.map(([s, n]) => <tr key={s}><td><StatusBadge status={s} label={statusLabel(s)} /></td><td className="r num">{n}</td></tr>)}</tbody></table> : <p className="card__body faint">No crawls yet.</p>}
         </Section>
       </div>
     </>}

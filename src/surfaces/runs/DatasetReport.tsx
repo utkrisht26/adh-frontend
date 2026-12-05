@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import { Download, Hammer } from 'lucide-react';
 import type { DatasetSummary } from '../../lib/api';
 import { attrition } from '../../lib/pipeline';
+import { Sieve } from '../../components/Sieve';
 import { downloadFile, formatCost, formatNumber, formatPercent } from '../../lib/format';
-import { Button, Section, Stat } from '../../components/ui';
+import { Button, CountUp, Section, Stat } from '../../components/ui';
 
 type Quality = NonNullable<DatasetSummary['quality']>;
 const QUALITY: { key: keyof Quality; label: string; format: (v: number) => string; fails?: (v: number) => boolean }[] = [
@@ -20,36 +21,52 @@ export function DatasetReport({ runId, status, summary, brief, build }: { runId:
   const quality = summary.quality ?? null;
   const failing = quality ? QUALITY.filter(q => typeof quality[q.key] === 'number' && q.fails?.(quality[q.key] as number)) : [];
 
-  if (brief) return <Section title="Dataset" aside={<Link to={`/runs/${runId}?view=dataset`} className="link">Full report</Link>}>
+  if (brief) return <Section title="Dataset" aside={<Link to={`/runs/${runId}?view=dataset`}>Full report</Link>}>
     <div className="stack stack--tight">
       <Attrition summary={summary} />
       {failing.length > 0 && <p className="bad-text">Quality gate: {failing.map(f => f.label.toLowerCase()).join(', ')} failed.</p>}
     </div>
   </Section>;
 
-  return <div className="stack">
-    <div className="toolbar">
+  const a = attrition(summary);
+  const losses = a.groups.filter(g => g.total > 0);
+  const sieveLabel = `${a.shipped ?? 0} shipped; ${losses.map(g => `${g.total} lost to ${g.label}`).join('; ')}`;
+  return <div className="stack report">
+    <div className="report__strip">
       <p className="muted">{summary.output_format ? <>Written as <strong>{summary.output_format}</strong></> : 'Output format not recorded'}{summary.exit_reason && <>, stopped because <strong>{summary.exit_reason.replaceAll('_', ' ')}</strong></>}.</p>
       <span className="toolbar__spacer" />
       <Button size="s" onClick={() => downloadFile(`${runId}-dataset-summary.json`, JSON.stringify(summary, null, 2))}><Download size={13} />Download summary</Button>
       {status === 'succeeded' && build && <Button size="s" onClick={() => build.mutate()} disabled={build.isPending}><Hammer size={13} />{build.isPending ? 'Starting…' : 'Resume build'}</Button>}
     </div>
-    <dl className="stats">
-      <Stat label="Records shipped" value={formatNumber(c.total_records ?? quality?.total_records)} />
-      <Stat label="Accept rate" value={formatPercent(c.accept_rate)} />
-      <Stat label="Tokens per record" value={formatNumber(c.tokens_per_accepted_record != null ? Math.round(c.tokens_per_accepted_record) : null)} />
-      <Stat label="Cost per record" value={formatCost(c.cost_per_accepted_record, 4)} />
-    </dl>
-    <Section title="Where the records went"><Attrition summary={summary} /></Section>
+    <section className="card sieve-card" aria-label="Where the records went">
+      <div className="sieve-card__intro">
+        <h2 className="card__title">Where the records went</h2>
+        <p className="big-number"><CountUp value={a.shipped} fromZero /></p>
+        <p className="sieve-card__of">records shipped{a.generated != null && <> of {formatNumber(a.generated)} generated</>}</p>
+        <p className="muted sieve-card__text">Every record falls through the same checks in order. Each mesh catches what fails it.</p>
+        <dl className="stats sieve-card__stats">
+          <Stat label="Accept rate" value={formatPercent(c.accept_rate)} />
+          <Stat label="Tokens per record" value={formatNumber(c.tokens_per_accepted_record != null ? Math.round(c.tokens_per_accepted_record) : null)} />
+          <Stat label="Cost per record" value={formatCost(c.cost_per_accepted_record, 4)} />
+          <Stat label="Records shipped" value={formatNumber(c.total_records ?? quality?.total_records)} />
+        </dl>
+      </div>
+      {a.generated == null && a.shipped == null ? <p className="faint">This summary has no record counts.</p> : <Sieve attrition={a} label={sieveLabel} />}
+    </section>
+    {(a.unaccounted != null && a.unaccounted < 0 || (c.pii_redacted ?? 0) > 0) && <div className="report__fine faint">
+      {a.unaccounted != null && a.unaccounted < 0 && <p>Reported drops exceed generated minus shipped by {Math.abs(a.unaccounted).toLocaleString()}; some records were counted at more than one stage.</p>}
+      {(c.pii_redacted ?? 0) > 0 && <p>{(c.pii_redacted ?? 0).toLocaleString()} shipped records had PII redacted rather than removed.</p>}
+    </div>}
+    {quality && <section aria-label="Quality gate" className="qgate-wrap">
+      <div className="block-head"><h2 className="block-title">Quality gate</h2>{failing.length ? <span className="bad-text">{failing.length} failed</span> : <span className="ok-text">Passed</span>}</div>
+      <dl className="qgate">{QUALITY.map(q => { const v = quality[q.key]; const n = typeof v === 'number' ? v : null; const bad = n != null && !!q.fails?.(n);
+        return <div key={q.key} className={bad ? 'qgate__cell qgate__cell--bad' : 'qgate__cell'}><dt>{q.label}</dt><dd className="num">{n == null ? '—' : q.format(n)}</dd>{bad && <dd className="qgate__note">Failed the gate</dd>}</div>; })}</dl>
+      {!!quality.warnings?.length && <ul className="warnings">{quality.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+    </section>}
     <div className="run-grid run-grid--even">
       <Section title="Splits"><Splits counts={summary.counts_by_split ?? quality?.counts_by_split ?? {}} /></Section>
-      {quality && <Section title="Quality gate" aside={failing.length ? <span className="bad-text">{failing.length} failed</span> : <span className="ok-text">Passed</span>}>
-        <dl className="qgate">{QUALITY.map(q => { const v = quality[q.key]; const n = typeof v === 'number' ? v : null; const bad = n != null && !!q.fails?.(n);
-          return <div key={q.key} className={bad ? 'qgate__row qgate__row--bad' : 'qgate__row'}><dt>{q.label}</dt><dd className="num">{n == null ? '—' : q.format(n)}</dd></div>; })}</dl>
-        {!!quality.warnings?.length && <ul className="warnings">{quality.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
-      </Section>}
+      <CoverageBars summary={summary} />
     </div>
-    <CoverageBars summary={summary} />
     {!!summary.notes?.length && <Section title="Build notes"><ul className="notes">{summary.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></Section>}
   </div>;
 }

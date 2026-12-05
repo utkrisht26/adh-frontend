@@ -6,6 +6,7 @@ import { api, ApiError, type DatasetSummary, type RunSummaryOut } from '../../li
 import { formatNumber, formatRelative } from '../../lib/format';
 import { Button, Empty, ErrorState, LinkButton, LoadingState, PageHeader, StatusBadge } from '../../components/ui';
 import { DatasetReport } from '../runs/DatasetReport';
+import { LiveVial } from '../../components/Rack';
 import { useBuild } from '../../lib/runs';
 
 export function Datasets() {
@@ -25,8 +26,8 @@ export function Datasets() {
     {runs.isError && <ErrorState title="Couldn’t load runs" error={runs.error} retry={() => void runs.refetch()} />}
     {runs.isPending ? <LoadingState rows={6} /> : eligible.length === 0 ? <Empty title="No gathered corpora yet" action={<LinkButton to="/runs/new" variant="primary">Start a run</LinkButton>}>A run shows up here once its approved sources have been gathered.</Empty> :
       <div className="master">
-        <div className="master__list section">
-          <div className="section__head"><label className="search"><Search size={15} /><input type="search" aria-label="Search datasets" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} /></label></div>
+        <div className="master__list card">
+          <label className="search"><Search size={15} /><input type="search" aria-label="Search datasets" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} /></label>
           <ul>{visible.map(r => { const q = byRun.get(r.run_id); return <li key={r.run_id}>
             <button type="button" className="master__item" aria-current={selected?.run_id === r.run_id} onClick={() => setParams({ run: r.run_id }, { replace: true })}>
               <span className="master__name truncate">{r.job_id}</span>
@@ -55,7 +56,7 @@ function Detail({ run }: { run: RunSummaryOut }) {
   const missing = q.error instanceof ApiError && q.error.status === 404;
   return <div className="stack">
     <div className="master__head"><h2 className="master__title">{run.job_id}</h2><Link className="link" to={`/runs/${run.run_id}`}>Open run</Link></div>
-    {run.status === 'building' ? <div className="building" role="status"><Hammer size={18} className="building__icon" aria-hidden="true" /><div><p className="building__title">Building the dataset</p><p className="muted">This updates on its own when the build finishes.</p></div></div>
+    {run.status === 'building' ? <div className="building card" role="status"><LiveVial level={0.5} label="Building" /><div><p className="building__title">Building the dataset</p><p className="muted">This updates on its own when the build finishes.</p></div></div>
       : q.isPending ? <LoadingState rows={5} />
       : q.data ? <DatasetReport runId={run.run_id} status={run.status} summary={q.data} build={build} />
       : missing ? <Empty title="Not built yet" action={<Button variant="primary" onClick={() => build.mutate()} disabled={build.isPending}><Hammer size={15} />{build.isPending ? 'Starting…' : 'Build dataset'}</Button>}>The corpus is gathered. Building generates records, verifies them, cleans them and writes the files.</Empty>

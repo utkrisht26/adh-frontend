@@ -4,7 +4,7 @@ The operator console for [Dataset Harness](https://github.com/utkrisht26/Dataset
 write a job spec, approve the sources discovery finds, watch the run, and read the dataset
 report. React + TypeScript + Vite, talking to the backend's `adh serve` API.
 
-See [DESIGN.md](DESIGN.md) for the design system.
+See [DESIGN.md](DESIGN.md) for the design system (Assay: vials, the sieve, Geist type, spring motion).
 
 ## Development
 
@@ -30,7 +30,7 @@ CI (`.github/workflows/ci.yml`) runs lint, type check, tests and build on every 
 ```
 src/
   app/Shell.tsx          top bar, health, theme, auth banner
-  components/            ui primitives and the pipeline rail
+  components/            ui primitives, the rack of vials (Rack.tsx) and the sieve (Sieve.tsx)
   lib/                   API client and generated types, pipeline and format helpers
   surfaces/              one folder per area: runs, datasets, crawl, jobspec, settings
   styles/                tokens, base, ui, shell, surfaces

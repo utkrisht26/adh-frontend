@@ -1,14 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Download, Hammer, PencilLine, RotateCcw } from 'lucide-react';
 import { api, ApiError, type RunOut } from '../../lib/api';
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, runStages } from '../../lib/pipeline';
-import { downloadFile, formatCost, formatDate, formatNumber, formatRelative } from '../../lib/format';
-import { StageRail } from '../../components/StageRail';
-import { Button, Callout, Empty, ErrorState, Gauge, LoadingState, PageHeader, Section, Stat, StatusBadge, Tabs } from '../../components/ui';
+import { downloadFile, formatCompact, formatCost, formatDate, formatDuration, formatNumber, formatRelative } from '../../lib/format';
+import { LiveVial, Rack } from '../../components/Rack';
+import { Button, Callout, CountUp, Empty, ErrorState, LoadingState, PageHeader, Section, Stat, StatusBadge, Tabs, VialGauge } from '../../components/ui';
+import { useNow } from '../../lib/events';
 import { ApprovalGate } from './ApprovalGate';
-import { ActivityTrace } from './ActivityTrace';
+import { ActivityTrace, RecentActivity } from './ActivityTrace';
 import { DatasetReport } from './DatasetReport';
 import { useBuild } from '../../lib/runs';
 import { SourcePlan } from './SourcePlan';
@@ -58,14 +59,13 @@ function RunView({ run, refetch, refreshError }: { run: RunOut; refetch: () => v
       back={{ to: '/runs', label: 'Runs' }}
       title={spec.data?.name || run.job_id}
       meta={<><StatusBadge status={run.status} /><span className="data">{run.run_id}</span><span>Started {formatDate(run.created_at)}</span><span title={run.updated_at}>Updated {formatRelative(run.updated_at)}</span></>}
+      visual={<Rack size="l" stages={runStages(run.status, { hasDataset, hasPlan: !!run.plan })} />}
       actions={<>
         {canCancel && <Button variant="danger" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? 'Cancelling…' : 'Cancel run'}</Button>}
         {terminal && <><Button onClick={() => navigate(`/runs/${run.run_id}/edit`)}><PencilLine size={15} />Edit and run again</Button>
           <Button onClick={() => restart.mutate()} disabled={restart.isPending}><RotateCcw size={15} />{restart.isPending ? 'Starting…' : 'Run again'}</Button></>}
       </>}
-    >
-      <StageRail stages={runStages(run.status, { hasDataset, hasPlan: !!run.plan })} />
-    </PageHeader>
+    />
 
     {refreshError != null && <ErrorState title="Couldn’t refresh this run" error={refreshError} retry={refetch} />}
     {run.error && <Callout title={`Run stopped${run.exit_reason ? `: ${run.exit_reason.replaceAll('_', ' ')}` : ''}`}>{run.error}</Callout>}
@@ -77,17 +77,18 @@ function RunView({ run, refetch, refreshError }: { run: RunOut; refetch: () => v
     {view === 'review' && <ApprovalGate run={run} refetch={refetch} />}
     {view === 'overview' && <div className="run-grid">
       <div className="stack">
-        <NextStep run={run} hasDataset={hasDataset} noDataset={noDataset} build={build} />
-        <dl className="stats">
-          <Stat label="Pages scraped" value={formatNumber(run.metrics?.pages_scraped)} />
-          <Stat label="LLM tokens" value={formatNumber(run.metrics?.llm_tokens)} />
-          <Stat label="Cost reported" value={formatCost(run.metrics?.cost_usd)} hint={run.metrics?.cost_usd == null ? 'Provider didn’t report cost' : undefined} />
-          <Stat label="Sources in plan" value={run.plan ? run.plan.sources?.length ?? 0 : '—'} />
-        </dl>
+        {ACTIVE_RUN_STATUSES.includes(run.status) ? <LiveHero run={run} limits={limitsOf(spec.data)} /> : <>
+          <NextStep run={run} hasDataset={hasDataset} noDataset={noDataset} build={build} />
+          <dl className="stats stats--card">
+            <Stat label="Pages scraped" value={formatNumber(run.metrics?.pages_scraped)} />
+            <Stat label="LLM tokens" value={formatNumber(run.metrics?.llm_tokens)} />
+            <Stat label="Cost reported" value={formatCost(run.metrics?.cost_usd)} hint={run.metrics?.cost_usd == null ? 'Provider didn’t report cost' : undefined} />
+            <Stat label="Sources in plan" value={run.plan ? run.plan.sources?.length ?? 0 : '—'} />
+          </dl>
+        </>}
         {hasDataset && <DatasetReport runId={run.run_id} status={run.status} summary={dataset.data!} brief />}
-        <Section title="Notes" aside={run.notes?.length ? `${run.notes.length}` : undefined}>
-          {run.notes?.length ? <ul className="notes">{run.notes.map((n, i) => <li key={i}>{n}</li>)}</ul> : <p className="faint">The harness hasn’t written any notes for this run.</p>}
-        </Section>
+        {ACTIVE_RUN_STATUSES.includes(run.status) && <RecentActivity runId={run.run_id} status={run.status} />}
+        {!!run.notes?.length && <Section title="Notes" aside={`${run.notes.length}`}><ul className="notes">{run.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></Section>}
       </div>
       <div className="stack">
         <Budgets run={run} spec={spec} />
@@ -107,13 +108,53 @@ function RunView({ run, refetch, refreshError }: { run: RunOut; refetch: () => v
     {build.isError && view === 'dataset' && <ErrorState title="Build didn’t start" error={build.error} />}
     {view === 'activity' && <ActivityTrace runId={run.run_id} status={run.status} />}
     {view === 'spec' && <Section title="Job spec" aside={<Button size="s" disabled={!spec.data} onClick={() => downloadFile(`${run.run_id}-spec.json`, JSON.stringify(spec.data, null, 2))}><Download size={13} />Download JSON</Button>} flush>
-      {spec.isError ? <div className="section__body"><ErrorState title="Couldn’t load the job spec" error={spec.error} retry={() => void spec.refetch()} /></div> : <pre className="code-block">{spec.data ? JSON.stringify(spec.data, null, 2) : 'Loading…'}</pre>}
+      {spec.isError ? <div className="card__body"><ErrorState title="Couldn’t load the job spec" error={spec.error} retry={() => void spec.refetch()} /></div> : <pre className="code-block">{spec.data ? JSON.stringify(spec.data, null, 2) : 'Loading…'}</pre>}
     </Section>}
   </div>;
 }
 
 function Building() {
-  return <div className="building" role="status"><Hammer size={18} className="building__icon" aria-hidden="true" /><div><p className="building__title">Building the dataset</p><p className="muted">Generating records, running the verifier and jury, then removing PII, duplicates and eval overlap. This page updates on its own.</p></div></div>;
+  return <div className="building card" role="status"><LiveVial level={0.5} label="Building" /><div><p className="building__title">Building the dataset</p><p className="muted">Generating records, running the verifier and jury, then removing PII, duplicates and eval overlap. This page updates on its own.</p></div></div>;
+}
+
+type Limits = { max_pages_scraped?: number | null; max_llm_tokens?: number | null; max_cost_usd?: number | null; max_storage_mb?: number | null; max_runtime_seconds?: number | null };
+const limitsOf = (spec?: { limits?: Record<string, unknown> | null }) => (spec?.limits ?? null) as Limits | null;
+
+const HERO: Record<string, { title: string; text: string }> = {
+  discovering: { title: 'Searching for sources', text: 'When discovery finishes, the run pauses so you can choose what to gather.' },
+  acquiring: { title: 'Gathering sources', text: 'Fetching the pages and files you approved.' },
+  building: { title: 'Building records', text: 'Generating records, then the verifier, the jury and the cleaners check each one.' },
+};
+
+/** The stage a live run is in, as one large vial with the number that matters most right now. */
+function LiveHero({ run, limits }: { run: RunOut; limits: Limits | null }) {
+  const now = useNow(1000);
+  const m = run.metrics;
+  const elapsed = Math.max(0, (now - Date.parse(run.created_at)) / 1000);
+  const hero = HERO[run.status] ?? HERO.discovering;
+  let big: ReactNode; let unit: string;
+  if (run.status === 'acquiring') {
+    big = <CountUp value={m?.pages_scraped ?? 0} fromZero />; unit = limits?.max_pages_scraped ? `pages of ${limits.max_pages_scraped.toLocaleString()} allowed` : 'pages gathered';
+  } else if (run.status === 'building') {
+    big = <CountUp value={m?.llm_tokens ?? 0} fromZero format={formatCompact} />; unit = limits?.max_llm_tokens ? `model tokens of ${formatCompact(limits.max_llm_tokens)} allowed` : 'model tokens used';
+  } else {
+    big = formatDuration(elapsed); unit = 'searching so far';
+  }
+  return <section className="hero card" aria-label="Run progress">
+    <LiveVial level={0.58} label={`${hero.title}, in progress`} />
+    <div className="hero__body">
+      <p className="hero__eyebrow"><span className="hero__dot" aria-hidden="true" />{hero.title}</p>
+      <p className="big-number">{big}</p>
+      <p className="hero__unit">{unit}</p>
+      <p className="hero__text">{hero.text}</p>
+      <dl className="stats stats--plain">
+        <Stat label="Pages scraped" value={<CountUp value={m?.pages_scraped ?? 0} />} />
+        <Stat label="LLM tokens" value={<CountUp value={m?.llm_tokens ?? 0} format={formatCompact} />} />
+        <Stat label="Cost reported" value={formatCost(m?.cost_usd)} />
+        <Stat label="Running for" value={formatDuration(elapsed)} />
+      </dl>
+    </div>
+  </section>;
 }
 
 function NextStep({ run, hasDataset, noDataset, build }: { run: RunOut; hasDataset: boolean; noDataset: boolean; build: ReturnType<typeof useBuild> }) {
@@ -131,19 +172,18 @@ function NextStep({ run, hasDataset, noDataset, build }: { run: RunOut; hasDatas
 }
 
 function Budgets({ run, spec }: { run: RunOut; spec: { data?: { limits?: Record<string, unknown> | null }; isPending: boolean; isError: boolean; error: unknown } }) {
-  const limits = (spec.data?.limits ?? null) as null | { max_pages_scraped?: number | null; max_llm_tokens?: number | null; max_cost_usd?: number | null; max_storage_mb?: number | null; max_runtime_seconds?: number | null };
+  const limits = limitsOf(spec.data);
+  const live = ACTIVE_RUN_STATUSES.includes(run.status);
+  const now = useNow(5000, live);
   const m = run.metrics;
-  return <Section title="Budget">
-    {spec.isPending ? <LoadingState rows={3} /> : spec.isError ? <ErrorState title="Couldn’t load limits" error={spec.error} /> : !limits ? <p className="faint">No limits saved with this run.</p> : <div className="stack stack--tight">
-      {limits.max_pages_scraped != null && <Gauge label="Pages" value={m?.pages_scraped ?? 0} limit={limits.max_pages_scraped} />}
-      {limits.max_llm_tokens != null && <Gauge label="LLM tokens" value={m?.llm_tokens ?? 0} limit={limits.max_llm_tokens} />}
-      {limits.max_cost_usd != null && (m?.cost_usd != null
-        ? <Gauge label="Cost" value={m.cost_usd} limit={limits.max_cost_usd} format={v => formatCost(v)} />
-        : <div className="gauge__head"><span>Cost</span><span><strong>unknown</strong> <span className="faint">of {formatCost(limits.max_cost_usd)}</span></span></div>)}
-      <dl className="kv">
-        {limits.max_storage_mb != null && <><dt>Storage ceiling</dt><dd className="num">{limits.max_storage_mb.toLocaleString()} MB</dd></>}
-        {limits.max_runtime_seconds != null && <><dt>Runtime ceiling</dt><dd className="num">{Math.round(limits.max_runtime_seconds / 60).toLocaleString()} min</dd></>}
-      </dl>
+  const elapsed = Math.max(0, ((live ? now : Date.parse(run.updated_at)) - Date.parse(run.created_at)) / 1000);
+  return <Section title="Budget" aside={live ? 'Stops at the first ceiling it reaches' : undefined} className="budget">
+    {spec.isPending ? <LoadingState rows={3} /> : spec.isError ? <ErrorState title="Couldn’t load limits" error={spec.error} /> : !limits ? <p className="faint">No limits saved with this run.</p> : <div className="budget__list">
+      {limits.max_cost_usd != null && <VialGauge label="Spend" value={m?.cost_usd ?? 0} unknown={m?.cost_usd == null} limit={limits.max_cost_usd} format={v => formatCost(v)} />}
+      {limits.max_llm_tokens != null && <VialGauge label="Model tokens" value={m?.llm_tokens ?? 0} limit={limits.max_llm_tokens} format={formatCompact} />}
+      {limits.max_runtime_seconds != null && <VialGauge label="Time" value={elapsed} limit={limits.max_runtime_seconds} format={formatDuration} />}
+      {limits.max_pages_scraped != null && <VialGauge label="Pages gathered" value={m?.pages_scraped ?? 0} limit={limits.max_pages_scraped} />}
+      {limits.max_storage_mb != null && <p className="faint budget__fine">Storage ceiling {limits.max_storage_mb.toLocaleString()} MB</p>}
     </div>}
   </Section>;
 }
@@ -151,7 +191,7 @@ function Budgets({ run, spec }: { run: RunOut; spec: { data?: { limits?: Record<
 function Coverage({ run }: { run: RunOut }) {
   const aspects = [...new Map([...(run.plan?.aspects ?? []), ...(run.plan?.synthesis_aspects ?? [])].map(a => [a.aspect_id, a])).values()];
   const synth = new Set((run.plan?.synthesis_aspects ?? []).map(a => a.aspect_id));
-  return <Section title="Coverage plan" aside={aspects.length ? `${aspects.length} aspects` : undefined}>
+  return <Section title="Coverage plan" className="coverage-plan" aside={aspects.length ? `${aspects.length} aspects` : undefined}>
     {aspects.length ? <ul className="aspects">{aspects.map(a => <li key={a.aspect_id}>
       <p className="aspects__topic">{a.topic}{synth.has(a.aspect_id) && <span className="tag">synthesis</span>}</p>
       {a.rationale && <p className="muted aspects__why">{a.rationale}</p>}

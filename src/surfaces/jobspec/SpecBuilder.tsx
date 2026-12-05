@@ -4,12 +4,15 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../lib/api';
 import type { JobSpec, JobSpecSaved, SpecBuilderSchema, SpecIssue, SpecValidationResult } from '../../lib/api';
 import { Button, Callout, ErrorState, LoadingState, PageHeader, Segmented } from '../../components/ui';
+import { Vial } from '../../components/Rack';
 import { SpecField } from './SpecField';
 import { changeAt, fieldId, schemaValidator } from './schema';
 import type { Draft, SchemaNode } from './schema';
 
 interface Props { initialSpec?: JobSpec | JobSpecSaved; sourceRunId?: string; }
 const DRAFT_KEY = 'adh_jobspec_draft_v1';
+const PROFILE_GLYPH: Record<string, string> = { text: 'Aa', code: '{ }', image: '◩', video: '▷' };
+const PROFILE_HINT: Record<string, string> = { text: 'Questions with grounded answers', code: 'Functions that must pass tests', image: 'Pictures with checked captions', video: 'Clips with timed captions' };
 const SECTIONS = [
   { title: 'Goal', fields: ['name', 'description', 'motivation', 'intended_uses', 'out_of_scope_uses', 'task_categories', 'languages', 'modality'] },
   { title: 'Records and verification', fields: ['target_size', 'verifiability_tier', 'record_schema_ref', 'judge_config'] },
@@ -130,17 +133,40 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
     } catch { setFailure('The saved draft could not be restored. Import a YAML file instead.'); }
   }
 
+  function applyProfile(modality: string) {
+    const profile = contract.profiles.find((p) => p.modality === modality);
+    if (!profile) return;
+    const media = ['image', 'video'].includes(profile.modality);
+    const discovery = (draft.discovery ?? {}) as Draft;
+    replaceDraft({ ...draft, modality: profile.modality, record_schema_ref: profile.record_schema_ref,
+      verifiability_tier: profile.verifiability_tier,
+      judge_config: profile.verifiability_tier >= 2 ? draft.judge_config ?? contract.defaults.judge_config : null,
+      discovery: { ...discovery, channels: media ? ['media'] : ['datasets', 'web', 'synthesis'] },
+    });
+  }
+
   const sectionErrors = (fields: readonly string[]) => issues.filter((e) => fields.includes(String((e.path ?? [])[0]))).length;
   const startLabel = sourceRunId ? 'Start new run' : 'Start discovery';
+  const discovery = (draft.discovery ?? {}) as Draft;
+  const channels = Array.isArray(discovery.channels) ? (discovery.channels as string[]) : [];
+  const target = (draft.target_size ?? {}) as Draft;
+  const splits = draft.splits && typeof draft.splits === 'object' ? Object.keys(draft.splits as object) : [];
+  const steps = [
+    { label: 'Discover', text: channels.length ? `Searches ${channels.join(', ')}.` : 'Searches the channels in the spec.' },
+    { label: 'Approve', text: discovery.approval_gate === false ? 'Skipped. Every source found is gathered.' : 'Waits for you to choose sources.' },
+    { label: 'Gather', text: limits.max_pages_scraped ? `Up to ${Number(limits.max_pages_scraped).toLocaleString()} pages.` : 'Fetches the approved sources.' },
+    { label: 'Build', text: target.records ? `${Number(target.records).toLocaleString()} records, verified and judged.` : target.tokens ? `${Number(target.tokens).toLocaleString()} tokens of records.` : 'Generates and checks records.' },
+    { label: 'Ship', text: `${String(draft.output_format ?? 'Files')}${splits.length ? ` with ${splits.join(', ')} splits` : ''}.` },
+  ];
   return <div className="spec">
     <PageHeader
       title={sourceRunId ? 'Edit and run again' : 'New run'}
       back={sourceRunId ? { to: `/runs/${sourceRunId}`, label: 'Back to run' } : { to: '/runs', label: 'Runs' }}
       meta={sourceRunId ? <span>Starts a new run from <span className="data">{sourceRunId}</span>. The original stays as it was.</span> : <span>Describe the dataset. Discovery runs first and waits for your approval before gathering anything.</span>}
       actions={<>
+        <Button variant="ghost" disabled={busy} onClick={saveDraft}>Save draft</Button>
+        <Button variant="ghost" disabled={busy} onClick={restoreDraft}>Restore draft</Button>
         <Segmented<'form' | 'yaml'> label="Editor" value={mode} onChange={(m) => !busy && setMode(m)} items={[{ value: 'form', label: 'Form' }, { value: 'yaml', label: 'YAML' }]} />
-        <Button disabled={busy} onClick={saveDraft}>Save draft</Button>
-        <Button disabled={busy} onClick={restoreDraft}>Restore draft</Button>
       </>}
     />
     <div className="spec__messages">
@@ -157,7 +183,16 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
       {result?.warnings?.length ? <Callout tone="human" title="Worth a look before starting"><ul className="issues">{result.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></Callout> : null}
     </div>
     <form noValidate onSubmit={(e) => { e.preventDefault(); void check(result?.valid ? 'start' : 'validate'); }}>
-      {mode === 'yaml' ? <fieldset disabled={busy} className="section spec__yaml">
+      {mode === 'form' && <div className="profiles" role="group" aria-label="Start from">
+        <p className="profiles__label" aria-hidden="true">Start from</p>
+        <div className="profiles__grid">{contract.profiles.map((p) => <button key={p.modality} type="button" className="profile" aria-label={p.label} aria-pressed={draft.modality === p.modality} aria-describedby={`profile-${p.modality}`} disabled={busy} onClick={() => applyProfile(p.modality)}>
+          <span className="profile__glyph" aria-hidden="true">{PROFILE_GLYPH[p.modality] ?? p.modality.slice(0, 2)}</span>
+          <span className="profile__name">{p.label}</span>
+          <span className="profile__hint" id={`profile-${p.modality}`}>{PROFILE_HINT[p.modality] ?? `Tier ${p.verifiability_tier} checks`}</span>
+        </button>)}</div>
+        <p className="field__hint">Sets modality, record schema, verification tier and channels. Keeps everything else.</p>
+      </div>}
+      {mode === 'yaml' ? <fieldset disabled={busy} className="card spec__yaml">
         <div className="field">
           <label className="field__label" htmlFor="spec-yaml-file">Open a YAML or JSON file</label>
           <input id="spec-yaml-file" type="file" accept=".yaml,.yml,.json" onChange={async (e) => {
@@ -176,36 +211,28 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
         <div><Button variant="primary" disabled={!yaml.trim()} onClick={importYaml}>Apply YAML to form</Button></div>
       </fieldset> : <div className="spec__layout">
         <nav className="spec__nav" aria-label="Spec sections">
-          <div className="field spec__profile">
-            <label className="field__label" htmlFor="spec-profile">Start from</label>
-            <select id="spec-profile" defaultValue="" onChange={(e) => {
-              const profile = contract.profiles.find((p) => p.modality === e.target.value);
-              if (!profile) return;
-              const media = ['image', 'video'].includes(profile.modality);
-              const discovery = (draft.discovery ?? {}) as Draft;
-              replaceDraft({ ...draft, modality: profile.modality, record_schema_ref: profile.record_schema_ref,
-                verifiability_tier: profile.verifiability_tier,
-                judge_config: profile.verifiability_tier >= 2 ? draft.judge_config ?? contract.defaults.judge_config : null,
-                discovery: { ...discovery, channels: media ? ['media'] : ['datasets', 'web', 'synthesis'] },
-              });
-              e.target.value = '';
-            }}><option value="">A record type…</option>{contract.profiles.map((p) => <option key={p.modality} value={p.modality}>{p.label}</option>)}</select>
-            <p className="field__hint">Sets modality, schema, verification tier and channels. Keeps everything else.</p>
-          </div>
-          <ol className="spec__toc">{SECTIONS.map((section) => { const n = sectionErrors(section.fields); return <li key={section.title}><a href={`#sec-${section.title}`} onClick={(e) => { e.preventDefault(); document.getElementById(`sec-${section.title}`)?.scrollIntoView({ block: 'start' }); }}>{section.title}{n > 0 && <span className="tab-count bad-count">{n}</span>}</a></li>; })}</ol>
+          <ol className="spec__toc">{SECTIONS.map((section) => { const n = sectionErrors(section.fields); return <li key={section.title}><a href={`#sec-${section.title}`} className={n > 0 ? 'spec__toc-bad' : undefined} onClick={(e) => { e.preventDefault(); document.getElementById(`sec-${section.title}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}><span className="spec__toc-dot" aria-hidden="true" />{section.title}{n > 0 && <span className="tab-count bad-count">{n}</span>}</a></li>; })}</ol>
         </nav>
         <fieldset disabled={busy} className="spec__sections">
-          {SECTIONS.map((section) => <section className="section spec__section" key={section.title} id={`sec-${section.title}`}>
-            <div className="section__head"><h2 className="section__title">{section.title}</h2></div>
-            <div className="section__body spec__fields">{section.fields.map((name) => root.properties?.[name] && <SpecField key={`${epoch}-${name}`} root={root} node={root.properties[name]} path={[name]} value={draft[name]} onChange={update} onJson={editJson} raw={raw} issues={issues} required={root.required?.includes(name)} />)}</div>
+          {SECTIONS.map((section) => <section className="card spec__section" key={section.title} id={`sec-${section.title}`}>
+            <div className="card__head"><h2 className="card__title spec__section-title">{section.title}</h2></div>
+            <div className="card__body spec__fields">{section.fields.map((name) => root.properties?.[name] && <SpecField key={`${epoch}-${name}`} root={root} node={root.properties[name]} path={[name]} value={draft[name]} onChange={update} onJson={editJson} raw={raw} issues={issues} required={root.required?.includes(name)} />)}</div>
           </section>)}
         </fieldset>
+        <aside className="spec__next card" aria-label="What happens next">
+          <h2 className="card__title">What happens next</h2>
+          <ol className="next-steps">{steps.map((step) => <li key={step.label}><Vial state="todo" /><span><span className="next-steps__label">{step.label}</span><span className="next-steps__text">{step.text}</span></span></li>)}</ol>
+          <p className="spec__ceilings">Stops at {limits.max_cost_usd != null ? `$${Number(limits.max_cost_usd).toLocaleString()}` : 'no cost ceiling'}{limits.max_runtime_seconds ? ` or ${Math.round(Number(limits.max_runtime_seconds) / 60).toLocaleString()} minutes` : ''}, whichever comes first.</p>
+        </aside>
       </div>}
       <div className="actionbar">
         <div className="actionbar__inner">
-          <div className="actionbar__budget"><span className="faint">Ceilings</span> <strong className="num">{Number(limits.max_llm_tokens ?? 0).toLocaleString()} tokens</strong> <strong className="num">${Number(limits.max_cost_usd ?? 0).toLocaleString()}</strong></div>
+          <div className="actionbar__status">{issues.length > 0
+            ? <span className="actionbar__msg actionbar__msg--bad"><span className="actionbar__dot" aria-hidden="true" />{issues.length} {issues.length === 1 ? 'problem' : 'problems'} to fix</span>
+            : result?.valid ? <span className="actionbar__msg actionbar__msg--ok"><span className="actionbar__dot" aria-hidden="true" />Valid. Ready to start.</span>
+            : <span className="actionbar__msg"><span className="faint">Ceilings</span> <strong className="num">{Number(limits.max_llm_tokens ?? 0).toLocaleString()} tokens</strong> <strong className="num">${Number(limits.max_cost_usd ?? 0).toLocaleString()}</strong></span>}</div>
           <div className="toolbar">
-            <Button disabled={busy} onClick={() => check('validate')}>Validate</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => check('validate')}>Validate</Button>
             <Button disabled={busy} onClick={() => check('export')}>Download YAML</Button>
             <Button type="submit" variant="primary" disabled={busy || mode === 'yaml'}>{busy ? 'Working…' : !result?.valid ? 'Validate and review' : startLabel}</Button>
           </div>

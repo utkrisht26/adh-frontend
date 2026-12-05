@@ -10,8 +10,8 @@ export function Connection() {
   const reset = () => { setSaved(false); connect.reset(); };
   return <div className="narrow stack">
     <PageHeader title="Connection" meta={<span>This console talks to the <span className="data">adh serve</span> API on the same address it was loaded from.</span>} />
-    <form className="section" onSubmit={e => { e.preventDefault(); reset(); connect.mutate(); }}>
-      <div className="section__body stack">
+    <form className="card" onSubmit={e => { e.preventDefault(); reset(); connect.mutate(); }}>
+      <div className="card__body stack">
         <div className="field"><label className="field__label" htmlFor="server">Server</label><input id="server" value={window.location.origin} readOnly className="input data" /></div>
         <div className="field">
           <label className="field__label" htmlFor="api-key">API key</label>

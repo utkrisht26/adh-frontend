@@ -11,6 +11,7 @@ describe('runStages', () => {
   it('offers the build step once a run has gathered its corpus', () => {
     expect(states('succeeded')).toEqual(['done', 'done', 'done', 'waiting', 'todo']);
     expect(states('succeeded', { hasDataset: true })).toEqual(['done', 'done', 'done', 'done', 'done']);
+    expect(states('succeeded', { hasDataset: null })).toEqual(['done', 'done', 'done', 'todo', 'todo']);
   });
   it('places a stopped run where it most likely stopped', () => {
     expect(states('failed')).toEqual(['stopped', 'todo', 'todo', 'todo', 'todo']);

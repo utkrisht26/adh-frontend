@@ -17,8 +17,8 @@ export function CrawlJobs() {
     <PageHeader title="Crawler" meta={<span>Single-site crawls, outside any run. Useful for checking how the crawler and relevance judge treat a site.</span>}
       actions={<><Button icon onClick={() => void q.refetch()} aria-label="Refresh crawls" disabled={q.isFetching}><RotateCw size={15} className={q.isFetching ? 'spin' : ''} /></Button><LinkButton to="/crawl/new" variant="primary">New crawl</LinkButton></>} />
     {q.isError && <ErrorState title="Couldn’t load crawls" error={q.error} retry={() => void q.refetch()} />}
-    <section className="section">
-      <div className="section__head"><Segmented<Filter> label="Status" value={filter} onChange={setFilter} items={FILTERS.map(f => ({ value: f, label: f === 'all' ? 'All' : f[0].toUpperCase() + f.slice(1) }))} /></div>
+    <section className="card">
+      <div className="card__head"><Segmented<Filter> label="Status" value={filter} onChange={setFilter} items={FILTERS.map(f => ({ value: f, label: f === 'all' ? 'All' : f[0].toUpperCase() + f.slice(1) }))} /></div>
       {q.isPending ? <LoadingState /> : jobs.length === 0 ? <Empty title={filter === 'all' ? 'No crawls yet' : `No ${filter} crawls`} action={filter === 'all' && <LinkButton to="/crawl/new" variant="primary">Start a crawl</LinkButton>}>{filter === 'all' ? 'Give the crawler a seed URL and some keywords, then watch each keep-or-drop decision as it happens.' : 'Try another status.'}</Empty> :
         <div className="table-wrap"><table className="table">
           <thead><tr><th>Seed URL</th><th>Status</th><th className="r">Kept</th><th className="r">Fetched</th><th className="r">Duration</th><th>Started</th></tr></thead>
