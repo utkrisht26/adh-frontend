@@ -1,119 +1,94 @@
+/* ADH console tokens. See DESIGN.md. Cobalt = the machine pipeline,
+   amber = a checkpoint waiting on a person. Everything else is ink. */
 :root {
+  --font-ui: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-data: 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --bg: #eef1f4;
+  --surface: #ffffff;
+  --surface-2: #f6f8fa;
+  --surface-3: #eaeef2;
+  --line: #d9dee4;
+  --line-strong: #b9c1ca;
+  --ink: #16202a;
+  --ink-2: #4a5664;
+  --ink-3: #6f7a86;
+
+  --accent: #2c46d1;
+  --accent-ink: #ffffff;
+  --accent-hover: #2339b0;
+  --accent-weak: #e6eafb;
+  --accent-line: #b9c4f4;
+
+  --human: #9a6400;
+  --human-mark: #f2b630;
+  --human-weak: #fff4d9;
+  --human-line: #f0d48a;
+
+  --ok: #18794e;
+  --ok-mark: #2fa36b;
+  --ok-weak: #e3f4ec;
+  --bad: #b8322a;
+  --bad-mark: #e0483e;
+  --bad-weak: #fbe8e6;
+  --idle: #8a95a1;
+
+  --split-1: #2c46d1;
+  --split-2: #2fa36b;
+  --split-3: #b67ad6;
+  --split-4: #f2b630;
+
+  --radius-s: 4px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --shadow-pop: 0 12px 32px -12px rgb(22 32 42 / 0.28), 0 0 0 1px rgb(22 32 42 / 0.06);
+  --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+
+  --text-xs: 0.75rem;
+  --text-s: 0.8125rem;
+  --text-m: 0.9375rem;
+  --text-l: 1.125rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+
+  --content: 1320px;
   color-scheme: light;
-  --action: oklch(44% 0.085 210);
-  
-  /* Light theme defaults */
-  --paper: oklch(98.5% 0.004 90);
-  --surface: oklch(99.5% 0.003 90);
-  --surface-2: oklch(97% 0.004 90);
-  --ink: oklch(22% 0.01 80);
-  --ink-muted: oklch(46% 0.01 80);
-  --line: oklch(90% 0.005 80);
-  --accent: oklch(44% 0.085 210);
-  --accent-weak: oklch(60% 0.12 210 / 12%);
-
-  --kept: oklch(43% 0.10 150);
-  --kept-weak: oklch(62% 0.15 150 / 12%);
-  --dropped: oklch(43% 0.09 75);
-  --dropped-weak: oklch(70% 0.15 75 / 12%);
-  --pruned: oklch(45% 0.02 80);
-  --pruned-weak: oklch(58% 0.02 80 / 12%);
-  --failed: oklch(48% 0.17 25);
-  --failed-weak: oklch(58% 0.20 25 / 12%);
-  --saturated: oklch(55% 0.10 280);
-  --saturated-weak: oklch(55% 0.10 280 / 12%);
-  --running: var(--accent);
-  --running-weak: var(--accent-weak);
-
-  /* Radius */
-  --r-cell: 4px;
-  --r-panel: 8px;
-  --r-pill: 999px;
-  --r-flush: 0;
-
-  /* Shadows */
-  --shadow-1: 0 1px 2px oklch(0% 0 0 / 6%);
-
-  /* Motion */
-  --dur-fast: 120ms;
-  --dur: 180ms;
-  --dur-slow: 260ms;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    color-scheme: dark;
-    --paper: oklch(20% 0.008 90);
-    --surface: oklch(24% 0.008 90);
-    --surface-2: oklch(28% 0.008 90);
-    --ink: oklch(92% 0.006 90);
-    --ink-muted: oklch(68% 0.01 90);
-    --line: oklch(34% 0.01 90);
-    --accent: oklch(66% 0.10 210);
-    --accent-weak: oklch(66% 0.10 210 / 18%);
-
-    --kept: oklch(70% 0.14 150);
-    --kept-weak: oklch(70% 0.14 150 / 15%);
-    --dropped: oklch(78% 0.14 75);
-    --dropped-weak: oklch(78% 0.14 75 / 15%);
-    --pruned: oklch(62% 0.02 90);
-    --pruned-weak: oklch(62% 0.02 90 / 15%);
-    --failed: oklch(66% 0.18 25);
-    --failed-weak: oklch(66% 0.18 25 / 15%);
-    --saturated: oklch(66% 0.10 280);
-    --saturated-weak: oklch(66% 0.10 280 / 15%);
-    --running: var(--accent);
-    --running-weak: var(--accent-weak);
-
-    --shadow-1: 0 0 0 1px var(--line);
-  }
 }
 
 :root.dark {
+  --bg: #10151c;
+  --surface: #161d26;
+  --surface-2: #1b2430;
+  --surface-3: #222c39;
+  --line: #2a3441;
+  --line-strong: #3b4757;
+  --ink: #e6ebf0;
+  --ink-2: #a9b4c0;
+  --ink-3: #808c99;
+
+  --accent: #7d93ff;
+  --accent-ink: #0d1530;
+  --accent-hover: #9aabff;
+  --accent-weak: #1f2850;
+  --accent-line: #34418a;
+
+  --human: #f5c451;
+  --human-mark: #f2b630;
+  --human-weak: #33280f;
+  --human-line: #5c4818;
+
+  --ok: #5fd39b;
+  --ok-mark: #3fb47c;
+  --ok-weak: #13301f;
+  --bad: #ff8a80;
+  --bad-mark: #f0645a;
+  --bad-weak: #3a1715;
+  --idle: #5d6875;
+
+  --split-1: #7d93ff;
+  --split-2: #3fb47c;
+  --split-3: #c99be3;
+  --split-4: #f2b630;
+  --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.06);
   color-scheme: dark;
-  --paper: oklch(20% 0.008 90);
-  --surface: oklch(24% 0.008 90);
-  --surface-2: oklch(28% 0.008 90);
-  --ink: oklch(92% 0.006 90);
-  --ink-muted: oklch(68% 0.01 90);
-  --line: oklch(34% 0.01 90);
-  --accent: oklch(66% 0.10 210);
-  --accent-weak: oklch(66% 0.10 210 / 18%);
-
-  --kept: oklch(70% 0.14 150);
-  --kept-weak: oklch(70% 0.14 150 / 15%);
-  --dropped: oklch(78% 0.14 75);
-  --dropped-weak: oklch(78% 0.14 75 / 15%);
-  --pruned: oklch(62% 0.02 90);
-  --pruned-weak: oklch(62% 0.02 90 / 15%);
-  --failed: oklch(66% 0.18 25);
-  --failed-weak: oklch(66% 0.18 25 / 15%);
-  --saturated: oklch(66% 0.10 280);
-  --saturated-weak: oklch(66% 0.10 280 / 15%);
-  --running: var(--accent);
-  --running-weak: var(--accent-weak);
-
-  --shadow-1: 0 0 0 1px var(--line);
-}
-
-/* Space scale (4px base) — DESIGN §4.4 */
-:root {
-  --space-2: 2px;
-  --space-4: 4px;
-  --space-8: 8px;
-  --space-12: 12px;
-  --space-16: 16px;
-  --space-24: 24px;
-  --space-32: 32px;
-  --space-48: 48px;
-  --space-64: 64px;
-
-  /* Z-index scale — DESIGN §4.4 */
-  --z-base: 0;
-  --z-sticky: 10;
-  --z-jump: 20;
-  --z-dropdown: 100;
-  --z-modal: 1000;
-  --z-toast: 1100;
 }

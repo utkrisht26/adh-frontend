@@ -1,0 +1,32 @@
+.skip { position: absolute; left: 12px; top: -40px; z-index: 50; background: var(--accent); color: var(--accent-ink); padding: 8px 12px; border-radius: var(--radius-m); }
+.skip:focus { top: 10px; }
+.topbar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.topbar__inner { max-width: var(--content); margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; gap: 28px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; flex-shrink: 0; }
+.brand__name { font-weight: 700; letter-spacing: -0.02em; font-size: 15px; }
+.nav { display: flex; gap: 2px; height: 100%; overflow-x: auto; scrollbar-width: none; }
+.nav__link { display: flex; align-items: center; padding: 0 12px; height: 100%; text-decoration: none; color: var(--ink-2); font-weight: 550; font-size: var(--text-s); border-bottom: 2px solid transparent; white-space: nowrap; }
+.nav__link:hover { color: var(--ink); }
+.nav__link.active { color: var(--ink); border-bottom-color: var(--accent); }
+.topbar__right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.topbar__right .btn--ghost.active { color: var(--accent); background: var(--accent-weak); }
+.topbar__new { margin-left: 8px; }
+.health { display: inline-flex; align-items: center; gap: 7px; font-size: var(--text-xs); color: var(--ink-3); margin-right: 8px; }
+.health__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
+.health--ok .health__dot { background: var(--ok-mark); box-shadow: 0 0 0 3px var(--ok-weak); }
+.health--down { color: var(--bad); font-weight: 600; }
+.health--down .health__dot { background: var(--bad-mark); box-shadow: 0 0 0 3px var(--bad-weak); }
+.authbar { background: var(--human-weak); border-bottom: 1px solid var(--human-line); font-size: var(--text-s); }
+.authbar__inner { max-width: var(--content); margin: 0 auto; padding: 9px 24px; display: flex; gap: 12px; }
+.authbar a { font-weight: 650; color: var(--human); }
+.main { max-width: var(--content); margin: 0 auto; padding: 32px 24px 80px; outline: none; }
+
+@media (max-width: 900px) {
+  .health__text { display: none; }
+  .topbar__inner { gap: 12px; padding: 0 14px; }
+  .brand__name { display: none; }
+  .main { padding: 22px 14px 64px; }
+}
+@media (max-width: 560px) {
+  .topbar__new { padding: 0; width: 36px; font-size: 0; gap: 0; }
+}
