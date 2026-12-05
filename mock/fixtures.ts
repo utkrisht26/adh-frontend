@@ -7,15 +7,16 @@ import specSchema from './spec-schema.json';
 const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 
+const spend = (pages: number, tokens: number, cost: number | null = null) => ({ pages_scraped: pages, llm_tokens: tokens, cost_usd: cost });
 export const runs = [
-  { run_id: 'run_8f3a2c', job_id: 'python-docstring-qa', status: 'awaiting_approval', created_at: ago(42), updated_at: ago(6), exit_reason: null, error: null },
-  { run_id: 'run_71bd09', job_id: 'sql-repair-pairs', status: 'acquiring', created_at: ago(95), updated_at: ago(1), exit_reason: null, error: null },
-  { run_id: 'run_5e0c44', job_id: 'medical-abstract-claims', status: 'building', created_at: ago(300), updated_at: ago(3), exit_reason: null, error: null },
-  { run_id: 'run_c2a913', job_id: 'rust-borrowck-explanations', status: 'succeeded', created_at: ago(1440), updated_at: ago(1300), exit_reason: 'target_reached', error: null },
-  { run_id: 'run_a40e7d', job_id: 'k8s-yaml-fixes', status: 'succeeded', created_at: ago(2000), updated_at: ago(1900), exit_reason: 'target_reached', error: null },
-  { run_id: 'run_09ff12', job_id: 'legal-clause-summaries', status: 'failed', created_at: ago(3000), updated_at: ago(2950), exit_reason: 'budget_exhausted', error: 'LLM token ceiling of 2,000,000 reached during acquisition.' },
-  { run_id: 'run_3317aa', job_id: 'image-captions-street', status: 'cancelled', created_at: ago(4500), updated_at: ago(4490), exit_reason: 'cancelled_by_operator', error: null },
-  { run_id: 'run_b1c0de', job_id: 'math-word-problems', status: 'discovering', created_at: ago(4), updated_at: ago(0.5), exit_reason: null, error: null },
+  { run_id: 'run_8f3a2c', job_id: 'python-docstring-qa', status: 'awaiting_approval', created_at: ago(42), updated_at: ago(6), exit_reason: null, error: null, metrics: spend(0, 46_200, 0.09), build_metrics: null, records: null },
+  { run_id: 'run_71bd09', job_id: 'sql-repair-pairs', status: 'acquiring', created_at: ago(95), updated_at: ago(1), exit_reason: null, error: null, metrics: spend(412, 210_400, 0.38), build_metrics: null, records: null },
+  { run_id: 'run_5e0c44', job_id: 'medical-abstract-claims', status: 'building', created_at: ago(300), updated_at: ago(3), exit_reason: null, error: null, metrics: spend(1880, 640_000, 1.12), build_metrics: null, records: null },
+  { run_id: 'run_c2a913', job_id: 'rust-borrowck-explanations', status: 'succeeded', created_at: ago(1440), updated_at: ago(1300), exit_reason: 'completed', error: null, metrics: spend(1284, 412_300, 0.71), build_metrics: spend(0, 3_019_900, 4.84), records: 1612 },
+  { run_id: 'run_a40e7d', job_id: 'k8s-yaml-fixes', status: 'succeeded', created_at: ago(2000), updated_at: ago(1900), exit_reason: 'completed', error: null, metrics: spend(902, 288_000, 0.52), build_metrics: null, records: null },
+  { run_id: 'run_09ff12', job_id: 'legal-clause-summaries', status: 'failed', created_at: ago(3000), updated_at: ago(2950), exit_reason: 'max_llm_tokens', error: "limit 'max_llm_tokens' reached: 2000000.0 >= 2000000.0", metrics: spend(2210, 2_000_000, null), build_metrics: null, records: null },
+  { run_id: 'run_3317aa', job_id: 'image-captions-street', status: 'cancelled', created_at: ago(4500), updated_at: ago(4490), exit_reason: 'cancelled', error: null, metrics: spend(64, 31_000, 0.05), build_metrics: null, records: null },
+  { run_id: 'run_b1c0de', job_id: 'math-word-problems', status: 'discovering', created_at: ago(4), updated_at: ago(0.5), exit_reason: null, error: null, metrics: spend(0, 18_200, null), build_metrics: null, records: null },
 ];
 
 const aspects = [
@@ -30,7 +31,7 @@ const src = (id: string, aspect: string, title: string, locator: string, channel
 });
 export const plan = {
   job_id: 'python-docstring-qa',
-  aspects, synthesis_aspects: synthesis, notes: ['Discovery searched 3 channels and ranked 9 candidates.'],
+  aspects, synthesis_aspects: synthesis, notes: ['Searched web and datasets; ranked 9 candidates and kept the top 6.', 'Dropped 3 candidates with no license information.'],
   sources: [
     src('s1', 'asp_stdlib', 'itertools — Functions creating iterators', 'https://docs.python.org/3/library/itertools.html', 'web', 0.94, 0.88, 0.91, 420),
     src('s2', 'asp_stdlib', 'functools — Higher-order functions', 'https://docs.python.org/3/library/functools.html', 'web', 0.89, 0.84, 0.9, 260),
@@ -41,28 +42,55 @@ export const plan = {
   ],
 };
 
-export const metrics = { pages_scraped: 1284, llm_tokens: 1_412_300, cost_usd: null };
-
 export const spec = { ...(specSchema.defaults as Record<string, unknown>), name: 'Python docstring QA', job_id: 'python-docstring-qa' };
 
 export const datasetSummary = {
-  job_id: 'rust-borrowck-explanations', engine: 'B', exit_reason: 'target_reached', output_format: 'parquet',
-  counts: { generated: 2400, accepted: 1612, accept_rate: 0.672, dropped_novelty: 210, dropped_quality: 96, dropped_verifier: 188, dropped_jury: 141, duplicates: 92, dead_lettered: 12, pii_dropped: 31, pii_redacted: 44, contaminated: 18, total_records: 1612, tokens_per_accepted_record: 1873.4, cost_per_accepted_record: null, thin_aspects: ['asp_lifetimes'] },
+  job_id: 'rust-borrowck-explanations', engine: 'B', exit_reason: 'completed', output_format: 'parquet',
+  metrics: { pages_scraped: 0, llm_tokens: 3_019_900, cost_usd: 4.84 },
+  counts: { generated: 2400, generation_errors: 14, skipped_grounding: 37, accepted: 1612, accept_rate: 0.672, dropped_novelty: 210, dropped_quality: 96, dropped_verifier: 188, dropped_jury: 141, duplicates: 92, dead_lettered: 12, pii_dropped: 31, pii_redacted: 44, contaminated: 18, total_records: 1612, tokens_per_accepted_record: 1873.4, cost_per_accepted_record: 0.003002, thin_aspects: ['asp_lifetimes'] },
   counts_by_split: { train: 1290, validation: 161, test: 161 },
   coverage: { per_aspect: { asp_moves: 612, asp_borrows: 540, asp_lifetimes: 214, asp_async: 246 }, target_per_aspect: 400, thin_aspects: ['asp_lifetimes'] },
-  quality: { total_records: 1612, duplicate_rate: 0.004, contamination_residual_count: 0, license_coverage: 1, schema_validation_pass_rate: 1, pii_residual_count: 2, warnings: ['2 records still match PII patterns after redaction.'] },
-  notes: ['Croissant metadata written to croissant.json', 'Datasheet written to DATASHEET.md', 'HF dataset card written to README.md'],
+  quality: { total_records: 1612, duplicate_rate: 0.004, contamination_residual_count: 0, license_coverage: 1, schema_validation_pass_rate: 1, pii_residual_count: 2, n_media_assets: 0, total_media_seconds: 0, warnings: ['2 records still match PII patterns after redaction.'] },
+  notes: ['generator skipped 37/2451 seed(s): grounding not substantive (navigation, index or unrelated pages) — improve crawl quality to raise yield'],
+  dataset_dir: '/srv/adh/runs/run_c2a913/dataset',
+  files: [
+    { path: 'README.md', bytes: 6_120 }, { path: 'croissant.json', bytes: 9_843 }, { path: 'datasheet.md', bytes: 11_406 },
+    { path: 'manifest.json', bytes: 1_204 }, { path: 'quality_report.md', bytes: 2_310 },
+    { path: 'test-00000.parquet', bytes: 402_118 }, { path: 'train-00000.parquet', bytes: 3_181_772 }, { path: 'validation-00000.parquet', bytes: 398_904 },
+  ],
 };
 
-const phases = ['discovery', 'acquisition', 'verification'];
-export const events = Array.from({ length: 36 }, (_, i) => ({
-  schema_version: 1, sequence: i + 1, event_id: `ev${i}`, timestamp: ago(40 - i), run_id: 'run_8f3a2c', job_id: 'python-docstring-qa',
-  phase: phases[Math.min(2, Math.floor(i / 12))],
-  event: ['llm.call', 'search.query', 'fetch.page', 'rank.source', 'verify.record'][i % 5],
-  status: i === 17 ? 'failed' : i === 29 ? 'rejected' : 'ok',
-  operation_id: `op_${(1000 + i).toString(16)}`, parent_operation_id: i % 5 ? `op_${(1000 + i - 1).toString(16)}` : null,
-  duration_ms: 120 + ((i * 397) % 2400), attributes: { model: 'openai:gpt-4.1-mini', input_tokens: 812 + i * 13, output_tokens: 96 + i },
-}));
+/** A realistic slice of a run's telemetry: spans as started/completed pairs, bursts of tool and model calls. */
+function buildEvents() {
+  type Ev = { phase: string; event: string; status: string; op?: string; parent?: string; ms?: number; attributes?: Record<string, unknown> };
+  const list: Ev[] = [
+    { phase: 'run', event: 'run.created', status: 'started', attributes: { status: 'discovering' } },
+    { phase: 'discovery', event: 'worker.started', status: 'started', op: 'w1' },
+    { phase: 'discovery', event: 'phase.started', status: 'started', op: 'p1', parent: 'w1' },
+  ];
+  const call = (phase: string, kind: 'model' | 'tool', i: number, extra: Partial<Ev> = {}) => {
+    const op = `${kind}${i}`;
+    const tool = kind === 'tool' ? { tool: extra.attributes?.tool ?? 'web_search' } : { model: 'openai:gpt-4.1-mini' };
+    list.push({ phase, event: `${kind}.started`, status: 'started', op, parent: 'p1', attributes: tool });
+    list.push({ phase, event: `${kind}.completed`, status: extra.status ?? 'succeeded', op, parent: 'p1', ms: 400 + ((i * 397) % 2600), attributes: { ...tool, ...(extra.attributes ?? {}) } });
+  };
+  call('discovery', 'model', 1);
+  for (let i = 0; i < 6; i++) call('discovery', 'tool', 10 + i, { attributes: { tool: 'web_search', input: `python docstring ${['itertools', 'functools', 'numpy', 'scipy', 'collections', 'typing'][i]}` } });
+  call('discovery', 'model', 2);
+  for (let i = 0; i < 4; i++) call('discovery', 'tool', 20 + i, { attributes: { tool: 'fetch_page' }, status: i === 2 ? 'failed' : 'succeeded' });
+  list.push({ phase: 'discovery', event: 'research.batch.completed', status: 'info', attributes: { action: 'continue' } });
+  call('discovery', 'model', 3);
+  call('planning', 'tool', 30, { attributes: { tool: 'submit_search_plan' } });
+  list.push({ phase: 'discovery', event: 'phase.completed', status: 'succeeded', op: 'p1', parent: 'w1', ms: 38_400 });
+  list.push({ phase: 'discovery', event: 'worker.completed', status: 'succeeded', op: 'w1', ms: 39_100 });
+  list.push({ phase: 'run', event: 'run.status_changed', status: 'info', attributes: { from: 'discovering', to: 'awaiting_approval' } });
+  return list.map((e, i) => ({
+    schema_version: 1, sequence: i + 1, event_id: `ev${i}`, timestamp: ago(42 - i * 0.6), run_id: 'run_8f3a2c', job_id: 'python-docstring-qa',
+    phase: e.phase, event: e.event, status: e.status, operation_id: e.op ?? null, parent_operation_id: e.parent ?? null,
+    duration_ms: e.ms ?? null, attributes: e.attributes ?? {},
+  }));
+}
+export const events = buildEvents();
 
 export const crawlJobs = [
   { job_id: 'crawl_1a2b', url: 'https://docs.djangoproject.com/en/5.0/topics/http/views/', status: 'running', n_pages: 5, pages_fetched: 14, duration: 38.2, created_at: now / 1000 - 60, saturated: false },
@@ -89,7 +117,7 @@ export { specSchema };
 export function route(method: string, url: string): [number, unknown] | null {
   const { pathname } = new URL(url, 'http://x');
   const m = (re: RegExp) => pathname.match(re);
-  if (pathname === '/api/healthz') return [200, { status: 'ok', jobs: { running: 1 } }];
+  if (pathname === '/api/healthz') return [200, { status: 'ok', auth_enabled: false, crawl_jobs: { running: 1 } }];
   if (pathname === '/api/specs/schema') return [200, specSchema];
   if (pathname === '/api/specs/validate' || pathname === '/api/specs/import') return [200, { valid: true, errors: [], warnings: [], spec, draft: spec, yaml_text: 'name: Python docstring QA\n' }];
   if (pathname === '/api/runs' && method === 'GET') return [200, runs];
@@ -99,14 +127,19 @@ export function route(method: string, url: string): [number, unknown] | null {
     const run = runs.find(x => x.run_id === r![1]);
     if (!run) return [404, { detail: 'Run not found' }];
     const hasPlan = !['discovering'].includes(run.status) && !(run.status === 'cancelled');
-    return [200, { ...run, plan: hasPlan ? { ...plan, job_id: run.job_id } : null, metrics: run.status === 'discovering' ? { pages_scraped: 0, llm_tokens: 18200, cost_usd: null } : metrics, notes: hasPlan ? ['Approved 5 of 6 sources.', 'Acquired 1,284 pages into corpus/.'] : [] }];
+    const { build_metrics: _b, records: _r, ...summary } = run;
+    return [200, { ...summary, plan: hasPlan ? { ...plan, job_id: run.job_id } : null, notes: hasPlan ? ['Approved 5 of 6 sources.', 'Acquired 1,284 pages into corpus/.'] : [] }];
   }
   if ((r = m(/^\/api\/runs\/([^/]+)\/events$/))) {
     const after = Number(new URL(url, 'http://x').searchParams.get('after') ?? 0);
     return [200, events.filter(e => e.sequence > after)];
   }
-  if ((r = m(/^\/api\/runs\/([^/]+)\/spec$/))) return [200, { ...spec, job_id: runs.find(x => x.run_id === r![1])?.job_id ?? spec.job_id }];
-  if ((r = m(/^\/api\/runs\/([^/]+)\/dataset$/))) return r[1] === 'run_c2a913' || r[1] === 'run_09ff12' ? [200, r[1] === 'run_c2a913' ? datasetSummary : { ...datasetSummary, counts: { generated: 300, total_records: 0 }, quality: null }] : [404, { detail: 'No dataset summary' }];
+  if ((r = m(/^\/api\/runs\/([^/]+)\/spec$/))) {
+    const base = (spec as Record<string, unknown>).limits as Record<string, unknown>;
+    const limits = r[1] === 'run_09ff12' ? { ...base, max_llm_tokens: 2_000_000 } : base;
+    return [200, { ...spec, limits, job_id: runs.find(x => x.run_id === r![1])?.job_id ?? spec.job_id }];
+  }
+  if ((r = m(/^\/api\/runs\/([^/]+)\/dataset$/))) return r[1] === 'run_c2a913' ? [200, datasetSummary] : [404, { detail: 'No dataset summary' }];
   if ((r = m(/^\/api\/runs\/([^/]+)\/(approve|cancel|build|restart)$/))) return [202, { ...runs.find(x => x.run_id === r![1]), status: r[2] === 'build' ? 'building' : r[2] === 'cancel' ? 'cancelled' : 'acquiring' }];
   if (pathname === '/api/crawl/jobs' && method === 'GET') return [200, crawlJobs];
   if (pathname === '/api/crawl/jobs' && method === 'POST') return [202, { job_id: 'crawl_1a2b' }];

@@ -78,16 +78,19 @@ export function Meter({ value, label, max = 1 }: { value: number | null | undefi
 }
 
 /** A budget ceiling drawn as a small vial: teal while there is room, ochre near the top, rose when over. */
-export function VialGauge({ label, value, limit, format = v => v.toLocaleString(), unknown }: { label: string; value: number; limit: number; format?: (v: number) => string; unknown?: boolean }) {
-  const ratio = limit > 0 ? value / limit : 0;
-  const level = unknown ? 'unknown' : ratio >= 1 ? 'over' : ratio >= 0.8 ? 'near' : 'ok';
+/** A value against its ceiling, drawn as a filling vial. Without a ceiling it shows the value alone. */
+export function VialGauge({ label, value, limit, format = v => v.toLocaleString(), unknown, note }: { label: string; value: number; limit?: number | null; format?: (v: number) => string; unknown?: boolean; note?: React.ReactNode }) {
+  const capped = limit != null;
+  const ratio = capped && limit > 0 ? value / limit : 0;
+  const level = unknown ? 'unknown' : !capped ? 'free' : ratio >= 1 ? 'over' : ratio >= 0.8 ? 'near' : 'ok';
   return <div className={`vgauge vgauge--${level}`}>
-    <span className="vgauge__tube" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={unknown ? undefined : value}>
-      <span className="vgauge__fill" style={{ height: `${unknown ? 0 : Math.min(100, ratio * 100)}%` }} />
+    <span className="vgauge__tube" {...(capped ? { role: 'meter', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': limit, 'aria-valuenow': unknown ? undefined : value } : { 'aria-hidden': true })}>
+      <span className="vgauge__fill" style={{ height: `${unknown || !capped ? 0 : Math.min(100, ratio * 100)}%` }} />
     </span>
     <span className="vgauge__text">
       <span className="vgauge__label">{label}</span>
-      <span className="vgauge__value num"><strong>{unknown ? 'unknown' : format(value)}</strong> <span className="faint">of {format(limit)}</span></span>
+      <span className="vgauge__value num"><strong>{unknown ? 'unknown' : format(value)}</strong> <span className="faint">{capped ? `of ${format(limit)}` : 'no limit set'}</span></span>
+      {note && <span className="vgauge__note">{note}</span>}
     </span>
   </div>;
 }

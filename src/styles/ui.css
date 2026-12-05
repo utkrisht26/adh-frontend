@@ -115,6 +115,8 @@ a.cell-title__main:hover { color: var(--reagent-ink); text-decoration: none; }
 .vgauge--near .vgauge__value strong { color: var(--ochre-ink); }
 .vgauge--over .vgauge__value strong { color: var(--stain-ink); }
 .vgauge--unknown .vgauge__value strong { color: var(--ink-3); font-weight: 500; font-size: var(--text-l); }
+.vgauge--free .vgauge__tube { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.vgauge__note { font-size: var(--text-xs); color: var(--ink-3); }
 
 /* ---------- Callouts ---------- */
 .callout { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 14px 18px; border-radius: var(--radius-l); background: var(--surface); box-shadow: var(--shadow-card); animation: in 0.6s var(--spring) both; }
@@ -225,6 +227,7 @@ input[type='checkbox']:focus-visible { box-shadow: var(--focus); }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; font-size: var(--text-s); }
 .kv dt { color: var(--ink-3); }
 .kv dd { min-width: 0; overflow-wrap: anywhere; }
+.kv__row { display: contents; }
 .notes { display: grid; gap: 10px; }
 .notes li { position: relative; padding-left: 18px; color: var(--ink-2); }
 .notes li::before { content: ''; position: absolute; left: 2px; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--reagent); }
@@ -315,7 +318,9 @@ input[type='checkbox']:focus-visible { box-shadow: var(--focus); }
   .sieve { grid-template-columns: 1fr; height: auto; }
   .sieve__channel { display: none; }
   .sieve__bins { display: grid; gap: 14px; height: auto; }
-  .sieve__bin { position: static; }
+  .sieve__bin { position: static; gap: 10px; }
+  .sieve__bar { max-width: 36%; }
+  .sieve__label { min-width: 0; }
 }
 
 /* ---------- Drawer ---------- */

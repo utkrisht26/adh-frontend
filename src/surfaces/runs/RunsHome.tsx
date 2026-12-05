@@ -1,19 +1,21 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { RotateCw, Search } from 'lucide-react';
-import { api, type RunSummaryOut } from '../../lib/api';
-import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, runStages, statusLabel } from '../../lib/pipeline';
-import { formatDate, formatRelative } from '../../lib/format';
+import { api, type RunListItem } from '../../lib/api';
+import { ACTIVE_RUN_STATUSES, runStages, statusLabel } from '../../lib/pipeline';
+import { addSpend, formatCompact, formatCost, formatDate, formatNumber, formatRelative } from '../../lib/format';
+import { describeOutcome } from '../../lib/outcome';
 import { Rack } from '../../components/Rack';
 import { Button, Empty, ErrorState, LinkButton, LoadingState, PageHeader, Segmented, StatusBadge } from '../../components/ui';
 
 const PAGE_SIZE = 25;
-type Filter = 'all' | 'active' | 'review' | 'succeeded' | 'stopped';
-const FILTERS: Record<Filter, (r: RunSummaryOut) => boolean> = {
-  all: () => true,
-  active: r => ACTIVE_RUN_STATUSES.includes(r.status) && r.status !== 'awaiting_approval',
-  review: r => r.status === 'awaiting_approval',
+type Filter = 'all' | 'succeeded' | 'stopped';
+const isActive = (r: RunListItem) => ACTIVE_RUN_STATUSES.includes(r.status) && r.status !== 'awaiting_approval';
+const isWaiting = (r: RunListItem) => r.status === 'awaiting_approval';
+/** The history table holds finished runs only; live and waiting runs have their own sections above it. */
+const FILTERS: Record<Filter, (r: RunListItem) => boolean> = {
+  all: r => r.status === 'succeeded' || r.status === 'failed' || r.status === 'cancelled',
   succeeded: r => r.status === 'succeeded',
   stopped: r => r.status === 'failed' || r.status === 'cancelled',
 };
@@ -33,15 +35,12 @@ export function RunsHome() {
   });
 
   const runs = useMemo(() => [...(query.data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at)), [query.data]);
-  // A succeeded run has either shipped a dataset or is ready to build one; ask so its rack is right.
-  const succeeded = runs.filter(r => r.status === 'succeeded').slice(0, 40);
-  const summaries = useQueries({ queries: succeeded.map(r => ({ queryKey: ['run-dataset', r.run_id], queryFn: () => api.getDatasetSummary(r.run_id), retry: false, staleTime: 60_000 })) });
-  const built = new Map(succeeded.map((r, i) => [r.run_id, summaries[i].isSuccess ? true : summaries[i].isError ? false : null]));
-  const stagesOf = (r: RunSummaryOut) => runStages(r.status, { hasDataset: built.get(r.run_id) });
+  // `records` is null until a dataset is built; an older server that doesn't send it leaves the rack undecided.
+  const stagesOf = (r: RunListItem) => runStages(r.status, { hasDataset: r.records === undefined ? null : r.records !== null });
   const count = (f: Filter) => runs.filter(FILTERS[f]).length;
-  const waiting = runs.filter(FILTERS.review);
-  const lab = runs.filter(FILTERS.active);
-  const filtered = runs.filter(r => FILTERS[filter](r) && `${r.job_id} ${r.run_id} ${r.exit_reason ?? ''}`.toLowerCase().includes(search.toLowerCase()));
+  const waiting = runs.filter(isWaiting);
+  const lab = runs.filter(isActive);
+  const filtered = runs.filter(r => FILTERS[filter](r) && `${r.job_id} ${r.run_id} ${describeOutcome(r.exit_reason, r.error)?.short ?? ''}`.toLowerCase().includes(search.toLowerCase()));
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
   const visible = filtered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
@@ -79,38 +78,31 @@ export function RunsHome() {
 
       {lab.length > 0 && <section aria-labelledby="lab-title" className="lab">
         <h2 id="lab-title" className="block-title">In the lab</h2>
-        <div className="lab__grid">{lab.slice(0, 6).map(run => <Link key={run.run_id} to={`/runs/${run.run_id}`} className="lab__card card card--lift">
+        <div className="lab__grid">{lab.map(run => <Link key={run.run_id} to={`/runs/${run.run_id}`} className="lab__card card card--lift">
           <div className="lab__head"><StatusBadge status={run.status} /><span className="faint">{formatRelative(run.updated_at)}</span></div>
           <p className="lab__name">{run.job_id}</p>
           <p className="lab__note">{LAB_NOTE[run.status] ?? statusLabel(run.status)}</p>
+          <SpendNote run={run} />
           <Rack size="s" stages={runStages(run.status)} />
         </Link>)}</div>
       </section>}
 
       <section className="card" aria-labelledby="all-title">
         <div className="card__head">
-          <h2 id="all-title" className="card__title">All runs</h2>
+          <h2 id="all-title" className="card__title">Finished runs</h2>
           <div className="card__aside runs__filters">
             <Segmented<Filter> size="s" label="Show runs" value={filter} onChange={v => set('show', v)} items={[
-              { value: 'all', label: `All ${runs.length}` }, { value: 'active', label: 'In the lab' }, { value: 'review', label: 'Waiting' },
-              { value: 'succeeded', label: 'Succeeded' }, { value: 'stopped', label: 'Stopped' }]} />
-            <label className="search"><Search size={15} /><input type="search" aria-label="Search runs" placeholder="Search job, run or reason" value={search} onChange={e => set('q', e.target.value)} /></label>
+              { value: 'all', label: `All ${count('all')}` }, { value: 'succeeded', label: `Succeeded ${count('succeeded')}` }, { value: 'stopped', label: `Stopped ${count('stopped')}` }]} />
+            <label className="search"><Search size={15} /><input type="search" aria-label="Search runs" placeholder="Search job or outcome" value={search} onChange={e => set('q', e.target.value)} /></label>
           </div>
         </div>
         <div className="card__body card__body--flush">
-          {visible.length === 0 ? <Empty title="No runs match">Change the filter or clear the search.</Empty> :
-            <div className="table-wrap"><table className="table">
-              <thead><tr><th>Job</th><th>Pipeline</th><th>Status</th><th>Started</th><th>Last update</th><th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>{visible.map(run => <tr key={run.run_id}>
-                <td><div className="cell-title"><Link className="cell-title__main" to={`/runs/${run.run_id}`}>{run.job_id}</Link><span className="cell-title__sub">{run.run_id}</span></div></td>
-                <td><Rack size="xs" stages={stagesOf(run)} /></td>
-                <td><StatusBadge status={run.status} />{run.exit_reason && <div className="faint runs__exit" title={run.error ?? run.exit_reason}>{run.exit_reason.replaceAll('_', ' ')}</div>}</td>
-                <td className="muted num">{formatDate(run.created_at)}</td>
-                <td className="muted num" title={run.updated_at}>{formatRelative(run.updated_at)}</td>
-                <td className="r">{TERMINAL_RUN_STATUSES.includes(run.status)
-                  ? <Button size="s" disabled={restart.isPending} onClick={() => restart.mutate(run.run_id)}>{restart.isPending && restart.variables === run.run_id ? 'Restarting…' : 'Run again'}</Button>
-                  : <LinkButton size="s" variant={run.status === 'awaiting_approval' ? 'primary' : 'secondary'} to={`/runs/${run.run_id}`}>{run.status === 'awaiting_approval' ? 'Review' : 'Open'}</LinkButton>}</td>
-              </tr>)}</tbody>
+          {visible.length === 0 ? (count('all') === 0
+            ? <Empty title="No finished runs yet">Runs land here when they succeed, fail or are cancelled.</Empty>
+            : <Empty title="No runs match">Change the filter or clear the search.</Empty>) :
+            <div className="table-wrap"><table className="table runs__table">
+              <thead><tr><th>Job</th><th>Pipeline</th><th>Outcome</th><th className="r">Records</th><th className="r">Spend</th><th>Finished</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>{visible.map(run => <HistoryRow key={run.run_id} run={run} stages={stagesOf(run)} restarting={restart.isPending && restart.variables === run.run_id} disabled={restart.isPending} onRestart={() => restart.mutate(run.run_id)} />)}</tbody>
             </table></div>}
           {pages > 1 && <div className="pager"><span className="faint num">{current * PAGE_SIZE + 1}–{Math.min((current + 1) * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
             <div className="toolbar"><Button size="s" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</Button><Button size="s" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>Next</Button></div></div>}
@@ -118,6 +110,37 @@ export function RunsHome() {
       </section>
     </>}
   </div>;
+}
+
+function HistoryRow({ run, stages, restarting, disabled, onRestart }: { run: RunListItem; stages: ReturnType<typeof runStages>; restarting: boolean; disabled: boolean; onRestart: () => void }) {
+  const outcome = describeOutcome(run.exit_reason, run.error);
+  const notBuilt = run.status === 'succeeded' && run.records === null;
+  return <tr>
+    <td><Link className="cell-title__main" to={`/runs/${run.run_id}`} title={`Run ${run.run_id}`}>{run.job_id}</Link></td>
+    <td><Rack size="xs" stages={stages} /></td>
+    <td><StatusBadge status={run.status} />{outcome?.notable && <div className="runs__exit" title={run.error ?? undefined}>{outcome.short}</div>}</td>
+    <td className="r num">{run.records != null ? <strong>{formatNumber(run.records)}</strong> : <span className="faint">{notBuilt ? 'Not built' : '—'}</span>}</td>
+    <td className="r num"><Spend run={run} /></td>
+    <td className="muted num" title={`Started ${formatDate(run.created_at)}, last change ${formatDate(run.updated_at)}`}>{formatRelative(run.updated_at)}</td>
+    <td className="r">{notBuilt
+      ? <LinkButton size="s" variant="primary" to={`/runs/${run.run_id}?view=dataset`}>Build</LinkButton>
+      : <Button size="s" disabled={disabled} onClick={onRestart}>{restarting ? 'Restarting…' : 'Run again'}</Button>}</td>
+  </tr>;
+}
+
+/** Total spend across gathering and building. Unreported cost shows tokens instead of a made-up dollar figure. */
+function Spend({ run }: { run: RunListItem }) {
+  const s = addSpend(run.metrics, run.build_metrics);
+  const parts = [`Gathering: ${formatCompact(run.metrics?.llm_tokens ?? 0)} tokens, ${formatCost(run.metrics?.cost_usd)}`];
+  if (run.build_metrics) parts.push(`Building: ${formatCompact(run.build_metrics.llm_tokens)} tokens, ${formatCost(run.build_metrics.cost_usd)}`);
+  if (!s.tokens) return <span className="faint">—</span>;
+  return <span title={parts.join('\n')}>{s.cost != null ? formatCost(s.cost) : <span className="muted">{formatCompact(s.tokens)} tokens</span>}</span>;
+}
+
+function SpendNote({ run }: { run: RunListItem }) {
+  const s = addSpend(run.metrics);
+  if (!s.tokens) return null;
+  return <p className="lab__spend num">{s.cost != null ? `${formatCost(s.cost)} spent so far` : `${formatCompact(s.tokens)} tokens so far`}</p>;
 }
 
 function FirstRun() {

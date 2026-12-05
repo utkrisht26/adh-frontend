@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { ChevronDown, ExternalLink } from 'lucide-react';
+import { ChevronDown, ExternalLink, Keyboard } from 'lucide-react';
 import { api, type PlanSourceOut, type RunOut } from '../../lib/api';
 import { groupSources } from '../../lib/runs';
 import { middleTruncate } from '../../lib/format';
@@ -8,7 +8,7 @@ import { Button, CountUp, Empty, ErrorState, Kbd, Meter, Switch } from '../../co
 
 const isUrl = (s: string) => /^https?:\/\//.test(s);
 
-export function ApprovalGate({ run, refetch }: { run: RunOut; refetch: () => void }) {
+export function ApprovalGate({ run, refetch, target }: { run: RunOut; refetch: () => void; target?: unknown }) {
   const plan = run.plan;
   const sources = plan?.sources ?? [];
   const synthesis = plan?.synthesis_aspects ?? [];
@@ -52,6 +52,10 @@ export function ApprovalGate({ run, refetch }: { run: RunOut; refetch: () => voi
   const yieldTotal = chosen.reduce((n, s) => n + (s.estimated_yield || 0), 0);
   const licenseIssues = chosen.filter(s => !s.license_ok).length;
   const nothing = chosen.length === 0 && !(synthesis.length && approveSynthesis);
+  const t = (target && typeof target === 'object' ? target : {}) as { records?: number | null; tokens?: number | null };
+  const targetRecords = typeof t.records === 'number' ? t.records : null;
+  const short = targetRecords != null ? targetRecords - yieldTotal : 0;
+  const planNotes = plan?.notes ?? [];
   const busy = approve.isPending || cancel.isPending;
 
   if (!sources.length && !synthesis.length) return <div className="stack">
@@ -61,7 +65,22 @@ export function ApprovalGate({ run, refetch }: { run: RunOut; refetch: () => voi
 
   return <div className="gate" ref={root}>
     <div className="gate__list">
-      <p className="gate__keys"><Kbd>J</Kbd><Kbd>K</Kbd> move <span className="gate__gap" /><Kbd>space</Kbd> include or skip <span className="gate__gap" /><Kbd>A</Kbd> include <Kbd>X</Kbd> skip <span className="gate__gap" /><Kbd>enter</Kbd> details</p>
+      <div className="gate__head">
+        <p className="gate__count">{sources.length} {sources.length === 1 ? 'source' : 'sources'} across {groups.length} {groups.length === 1 ? 'topic' : 'topics'}. Skip any you don’t want gathered.</p>
+        <details className="gate__help">
+          <summary aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Keyboard size={16} /></summary>
+          <dl className="gate__keys">
+            <dt><Kbd>J</Kbd><Kbd>K</Kbd></dt><dd>Move between sources</dd>
+            <dt><Kbd>space</Kbd></dt><dd>Include or skip</dd>
+            <dt><Kbd>A</Kbd><Kbd>X</Kbd></dt><dd>Include, skip</dd>
+            <dt><Kbd>enter</Kbd></dt><dd>Show details</dd>
+          </dl>
+        </details>
+      </div>
+      {planNotes.length > 0 && <section className="gate__notes" aria-label="Notes from discovery">
+        <h3 className="gate__notes-title">Notes from discovery</h3>
+        <ul>{planNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+      </section>}
       {groups.map(({ aspect, sources: list }) => {
         const on = list.filter(s => selected.has(s.source_id)).length;
         return <section key={aspect.aspect_id} className="aspect-group card" aria-label={aspect.topic}>
@@ -89,6 +108,11 @@ export function ApprovalGate({ run, refetch }: { run: RunOut; refetch: () => voi
       <h2 className="sr-only">Your decision</h2>
       <p className="decision__label">Estimated records</p>
       <p className="big-number big-number--m decision__number"><CountUp value={yieldTotal} /></p>
+      {targetRecords != null ? <p className={short > 0 ? 'decision__target decision__target--short' : 'decision__target'}>
+        {short > 0
+          ? <>About <strong className="num">{short.toLocaleString()}</strong> short of your target of {targetRecords.toLocaleString()}{synthesis.length > 0 && approveSynthesis ? '. Synthesis can make up some of the gap.' : '.'}</>
+          : <>Covers your target of <strong className="num">{targetRecords.toLocaleString()}</strong> records.</>}
+      </p> : typeof t.tokens === 'number' ? <p className="decision__target">Your target is {t.tokens.toLocaleString()} tokens; estimates here are in records.</p> : null}
       <div className="decision__bar" aria-hidden="true">
         {chosen.map(s => <span key={s.source_id} style={{ flexGrow: Math.max(1, s.estimated_yield) }} />)}
         {synthesis.length > 0 && approveSynthesis && <span className="decision__bar-synth" title="Synthesis, not estimated" />}
@@ -122,21 +146,25 @@ function SourceRow({ source: s, on, open, focused, rowRef, onFocus, onToggle, on
       <span className="source__id">
         <span className="source__title">{name}</span>
         <span className="source__loc"><span className="tag">{s.channel}</span><span className="data" title={s.locator}>{middleTruncate(s.locator, 64)}</span></span>
+        {/* Only problems get a flag; a clean license and a recent date are the expected case. */}
+        {(!s.license_ok || !s.freshness_ok) && <span className="source__checks">
+          {!s.license_ok && <span className="flag flag--bad" title={s.license ? `License: ${s.license}` : 'License unknown'}>{s.license ? `${s.license}, check the license` : 'License unknown'}</span>}
+          {!s.freshness_ok && <span className="flag flag--warn" title={s.published ? `Published ${s.published}` : undefined}>{s.published ? `Old, from ${s.published.slice(0, 4)}` : 'May be out of date'}</span>}
+        </span>}
       </span>
       <span className="source__meters">
         <Meter value={s.score} label="relevance" />
-        <Meter value={s.shape_match} label="shape" />
-        <Meter value={s.quality} label="quality" />
-      </span>
-      <span className="source__checks">
-        <span className={s.license_ok ? 'flag flag--ok' : 'flag flag--bad'} title={s.license ? `License: ${s.license}` : 'License unknown'}>{s.license_ok ? s.license || 'License' : s.license ? `${s.license}, check` : 'License unknown'}</span>
-        <span className={s.freshness_ok ? 'flag flag--ok' : 'flag flag--warn'} title={s.published ? `Published ${s.published}` : undefined}>{s.freshness_ok ? 'Fresh' : s.published ? `Stale, ${s.published.slice(0, 4)}` : 'Stale'}</span>
       </span>
       <span className="r num source__yield">{s.estimated_yield.toLocaleString()}</span>
       <button type="button" className="source__more" aria-expanded={open} aria-label={`Details for ${name}`} onClick={e => { e.stopPropagation(); onExpand(); }}><ChevronDown size={16} /></button>
     </div>
     {open && <div className="source__detail">
       <blockquote className="source__snippet">{s.snippet || 'No snippet was captured for this source.'}</blockquote>
+      <div className="source__scores">
+        <Meter value={s.score} label="relevance" />
+        <Meter value={s.shape_match} label="fits the record shape" />
+        <Meter value={s.quality} label="quality" />
+      </div>
       <dl className="kv">
         <dt>Found via</dt><dd>{s.discovered_via || '—'}</dd>
         <dt>License</dt><dd>{s.license || 'unknown'}</dd>

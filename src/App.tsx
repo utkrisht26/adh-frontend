@@ -14,7 +14,6 @@ const Datasets = named(() => import('./surfaces/datasets/Datasets'), 'Datasets')
 const CrawlJobs = named(() => import('./surfaces/crawl/CrawlJobs'), 'CrawlJobs');
 const CrawlNew = named(() => import('./surfaces/crawl/CrawlNew'), 'CrawlNew');
 const CrawlJob = named(() => import('./surfaces/crawl/CrawlJob'), 'CrawlJob');
-const Usage = named(() => import('./surfaces/crawl/Usage'), 'Usage');
 const Connection = named(() => import('./surfaces/settings/Connection'), 'Connection');
 
 export function AppRoutes() {
@@ -31,7 +30,7 @@ export function AppRoutes() {
     <Route path="/crawl" element={<CrawlJobs />} />
     <Route path="/crawl/new" element={<CrawlNew />} />
     <Route path="/crawl/:jobId" element={<CrawlJob />} />
-    <Route path="/usage" element={<Usage />} />
+    <Route path="/usage" element={<Navigate to="/crawl" replace />} />
     <Route path="/settings" element={<Connection />} />
     <Route path="*" element={<Empty title="Nothing at this address" action={<LinkButton to="/runs" variant="primary">Go to runs</LinkButton>}>The link may be old, or the run was removed.</Empty>} />
   </Routes></Suspense></Shell>;

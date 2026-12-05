@@ -59,3 +59,27 @@ export function downloadFile(name: string, data: string, type = 'application/jso
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = bytes / 1024; let i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
+
+type Spend = { llm_tokens?: number | null; cost_usd?: number | null } | null | undefined;
+
+/**
+ * Adds up spend across a run's stages (gathering, then building). A stage that
+ * used tokens without the provider reporting a cost makes the total unknown,
+ * so `cost` is null; `knownCost` still says what was reported.
+ */
+export function addSpend(...parts: Spend[]) {
+  const used = parts.filter((p): p is NonNullable<Spend> => !!p);
+  const tokens = used.reduce((n, p) => n + (p.llm_tokens ?? 0), 0);
+  const unknown = used.some(p => p.cost_usd == null && (p.llm_tokens ?? 0) > 0);
+  const knownCost = used.reduce((n, p) => n + (p.cost_usd ?? 0), 0);
+  return { tokens, cost: unknown ? null : knownCost, knownCost, unknown };
+}
