@@ -5,9 +5,9 @@ import { ArrowDown } from 'lucide-react';
 import { api, type PageOut } from '../../lib/api';
 import { formatDuration, middleTruncate } from '../../lib/format';
 import { statusLabel } from '../../lib/pipeline';
-import { Button, CountUp, ErrorState, LoadingState, PageHeader, Section, Segmented, StatusBadge } from '../../components/ui';
+import { Button, Callout, CountUp, ErrorState, LoadingState, PageHeader, Section, Segmented, StatusBadge } from '../../components/ui';
 import { PageViewer } from './PageViewer';
-import { describeEvent, type CrawlEvent } from '../../lib/crawl';
+import { dedupeEvents, describeEvent, readableError, type CrawlEvent } from '../../lib/crawl';
 
 type SortKey = 'score' | 'tokens' | 'depth';
 
@@ -36,7 +36,7 @@ export function CrawlJob() {
       try {
         const data = await api.getJobEvents(jobId, cursor.current);
         if (stopped) return;
-        if (data.events.length) { cursor.current = data.next_since; setEvents(prev => [...prev, ...(data.events as CrawlEvent[])]); }
+        if (data.events.length) { cursor.current = data.next_since; setEvents(prev => dedupeEvents([...prev, ...(data.events as CrawlEvent[])])); }
       } catch { /* the job query surfaces connection errors */ }
       if (!stopped && active) timer = setTimeout(poll, 1000);
     }
@@ -64,12 +64,14 @@ export function CrawlJob() {
       actions={active && <Button variant="danger" onClick={() => cancel.mutate()} disabled={cancel.isPending}>{cancel.isPending ? 'Stopping…' : 'Stop crawl'}</Button>} />
     {job.isError && <ErrorState title="Couldn’t refresh this crawl" error={job.error} retry={() => void job.refetch()} />}
     {cancel.isError && <ErrorState title="Couldn’t stop the crawl" error={cancel.error} />}
+    {j.status === 'failed' && <Callout title="This crawl failed">{readableError(j.error ?? (counts.failed ? events.find(e => e.verdict === 'failed')?.metadata.error : null))}</Callout>}
+    {j.status !== 'failed' && j.warning && <Callout tone="human" title={active ? 'Heads up' : 'Finished with a caveat'}>{j.warning}</Callout>}
     <section className="card flow-card" aria-label="Keep or drop">
       <Flow active={active} events={events} />
       <dl className="flow-card__stats">
         <div className="flow-stat flow-stat--kept"><dt>Pages kept</dt><dd className="num"><CountUp value={kept} /></dd></div>
         <div className="flow-stat flow-stat--dropped"><dt>Dropped by judge</dt><dd className="num"><CountUp value={dropped} /></dd></div>
-        <div className="flow-stat"><dt>Pages fetched</dt><dd className="num"><CountUp value={j.pages_fetched} /></dd></div>
+        <div className="flow-stat"><dt>Pages fetched</dt><dd className="num"><CountUp value={j.pages_fetched} />{(j.pages_failed ?? 0) > 0 && <span className="flow-stat__note" title="Pages that failed to load">{j.pages_failed} failed</span>}</dd></div>
         <div className="flow-stat"><dt>Duration</dt><dd className="num">{formatDuration(j.duration ?? 0)}</dd></div>
       </dl>
     </section>

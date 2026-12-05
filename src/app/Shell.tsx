@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound, Moon, Plus, Sun } from 'lucide-react';
 import { api } from '../lib/api';
+import { browserNotice } from '../lib/crawl';
 import { Button, LinkButton } from '../components/ui';
 
 const NAV = [
@@ -28,8 +29,23 @@ function Health() {
   const { data, isPending, isError } = useQuery({ queryKey: ['healthz'], queryFn: api.getHealthz, refetchInterval: 10000 });
   const ok = !isError && data?.status === 'ok';
   const state = isPending ? 'pending' : ok ? 'ok' : 'down';
-  const text = isPending ? 'Connecting' : ok ? 'Server online' : 'Server unreachable';
-  return <span className={`health health--${state}`} role="status" title={text}><span className="health__dot" aria-hidden="true" /><span className="health__text">{text}</span></span>;
+  const browser = ok ? browserNotice(data?.browser) : null;
+  const text = isPending ? 'Connecting' : ok ? (browser ? 'Online, no browser' : 'Server online') : 'Server unreachable';
+  return <span className={`health health--${browser ? 'warn' : state}`} role="status" title={browser ? `${browser.title}. ${browser.command ?? ''}`.trim() : text}><span className="health__dot" aria-hidden="true" /><span className="health__text">{text}</span></span>;
+}
+
+/** Says so, with the exact fix, when the server can't find the browser the crawler drives. */
+function BrowserBar() {
+  const { data } = useQuery({ queryKey: ['healthz'], queryFn: api.getHealthz, refetchInterval: 10000 });
+  const [copied, setCopied] = useState(false);
+  const notice = browserNotice(data?.browser);
+  if (!notice) return null;
+  const copy = () => { if (notice.command) void navigator.clipboard?.writeText(notice.command).then(() => setCopied(true)); };
+  return <div className="authbar browserbar" role={notice.tone === 'bad' ? 'alert' : 'status'}><div className="authbar__inner">
+    <span><strong>{notice.title}.</strong> {notice.text}</span>
+    {notice.command && <code className="browserbar__cmd data" title={notice.command}>{notice.command}</code>}
+    {notice.command && <button type="button" className="browserbar__copy" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
+  </div></div>;
 }
 
 function useTheme() {
@@ -90,6 +106,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
     </header>
+    <BrowserBar />
     {authRequired && location.pathname !== '/settings' && <div className="authbar" role="alert"><div className="authbar__inner">This server needs an API key.<Link to="/settings">Add your key</Link></div></div>}
     <main id="main" ref={main} tabIndex={-1} className="main"><ScreenBoundary key={location.pathname}><div className="page-in">{children}</div></ScreenBoundary></main>
   </div>;
