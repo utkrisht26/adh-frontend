@@ -314,6 +314,13 @@ export interface components {
        * @default 0
        */
       pages_fetched?: number;
+      /**
+       * Pages Failed
+       * @default 0
+       */
+      pages_failed?: number;
+      /** Warning */
+      warning?: string | null;
     };
     /**
      * JobSpec
@@ -490,6 +497,15 @@ export interface components {
       saturated: boolean;
       /** Created At */
       created_at: number;
+      /**
+       * Pages Failed
+       * @default 0
+       */
+      pages_failed?: number;
+      /** Error */
+      error?: string | null;
+      /** Warning */
+      warning?: string | null;
     };
     /**
      * JudgeConfig

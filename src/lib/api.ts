@@ -1,4 +1,5 @@
 import type { paths, components } from './api-types';
+import type { BrowserHealth } from './crawl';
 
 // Crawl endpoints moved from /api/* to /api/crawl/* when the harness grew its
 // gateway (per-domain routers); regenerate types with `npm run gen:api`.
@@ -172,7 +173,7 @@ export const api = {
     request<{ events: any[]; next_since: number }>(`/api/crawl/jobs/${encodeURIComponent(jobId)}/events?since=${since}`),
 
   getHealthz: () =>
-    request<{ status: string; auth_enabled?: boolean; crawl_jobs?: Record<string, number> }>('/api/healthz'),
+    request<{ status: string; auth_enabled?: boolean; crawl_jobs?: Record<string, number>; browser?: BrowserHealth | null }>('/api/healthz'),
 
   getUsage: () =>
     request<{

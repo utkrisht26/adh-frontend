@@ -338,3 +338,4 @@ input[type='checkbox']:focus-visible { box-shadow: var(--focus); }
 .prose pre { padding: 14px 16px; border-radius: var(--radius-m); background: var(--sunken); overflow: auto; }
 .prose code { background: var(--sunken); padding: 1px 5px; border-radius: 5px; }
 .prose pre code { background: none; padding: 0; }
+.tag--warn { background: var(--ochre-weak); color: var(--ochre-ink); }

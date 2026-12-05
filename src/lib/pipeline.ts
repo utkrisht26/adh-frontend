@@ -41,7 +41,7 @@ export function statusLabel(status: string): string {
   const labels: Record<string, string> = {
     discovering: 'Discovering', awaiting_approval: 'Needs review', acquiring: 'Gathering',
     building: 'Building', succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled',
-    queued: 'Queued', running: 'Running', kept: 'Kept', dropped: 'Dropped', pruned: 'Pruned', saturated: 'Saturated',
+    queued: 'Queued', running: 'Running', kept: 'Kept', dropped: 'Dropped', pruned: 'Pruned', saturated: 'Saturated', warning: 'Note',
   };
   return labels[status] ?? status.replaceAll('_', ' ');
 }

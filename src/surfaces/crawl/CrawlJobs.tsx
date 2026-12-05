@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { RotateCw } from 'lucide-react';
 import { api } from '../../lib/api';
+import { readableError } from '../../lib/crawl';
 import { formatCompact, formatDuration, formatNumber, formatRelative, middleTruncate } from '../../lib/format';
 import { Button, Empty, ErrorState, LinkButton, LoadingState, PageHeader, Segmented, StatusBadge } from '../../components/ui';
 
@@ -29,7 +30,8 @@ export function CrawlJobs() {
           <thead><tr><th>Seed URL</th><th>Status</th><th className="r">Kept</th><th className="r">Fetched</th><th className="r">Duration</th><th>Started</th></tr></thead>
           <tbody>{jobs.map(j => <tr key={j.job_id}>
             <td><Link className="cell-title__main data-link" to={`/crawl/${j.job_id}`} title={`${j.url}\nCrawl ${j.job_id}`}>{middleTruncate(j.url.replace(/^https?:\/\//, ''), 64)}</Link></td>
-            <td><span className="toolbar"><StatusBadge status={j.status} />{j.saturated && <span className="tag" title="Stopped because new pages stopped adding new content">saturated</span>}</span></td>
+            <td><span className="toolbar" title={j.error ? readableError(j.error) : j.warning ?? undefined}><StatusBadge status={j.status} />{j.saturated && <span className="tag" title="Stopped because new pages stopped adding new content">saturated</span>}{j.status !== 'failed' && j.warning && <span className="tag tag--warn">caveat</span>}</span>
+              {j.status === 'failed' && j.error && <span className="cell-note">{readableError(j.error)}</span>}</td>
             <td className="r num"><strong>{j.n_pages}</strong></td>
             <td className="r num muted">{j.pages_fetched}</td>
             <td className="r num muted">{formatDuration(j.duration)}</td>
