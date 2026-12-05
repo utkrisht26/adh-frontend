@@ -9,6 +9,8 @@ export type PageOut = NonNullable<JobOut['pages']>[number];
 
 // Run and discovery schemas
 export type RunSummaryOut = components['schemas']['RunSummaryOut'];
+/** A runs-list row: the summary plus spend and, once built, the dataset's record count. */
+export type RunListItem = components['schemas']['RunListItemOut'];
 export type RunOut = components['schemas']['RunOut'];
 export type PlanOut = components['schemas']['PlanOut'];
 export type PlanSourceOut = components['schemas']['PlanSourceOut'];
@@ -37,15 +39,27 @@ export interface DatasetQualityBlock {
   license_coverage?: number;
   schema_validation_pass_rate?: number;
   pii_residual_count?: number;
+  n_media_assets?: number;
+  total_media_seconds?: number;
   warnings?: string[];
+}
+
+/** A file the build wrote. Folders (media layouts) are rolled up with a file count. */
+export interface DatasetFile {
+  path: string;
+  bytes: number;
+  files?: number;
 }
 
 export interface DatasetSummary {
   job_id?: string;
   engine?: string;
   exit_reason?: string;
+  metrics?: Partial<MetricsOut>;
   counts?: {
     generated?: number;
+    generation_errors?: number;
+    skipped_grounding?: number;
     accepted?: number;
     accept_rate?: number;
     dropped_novelty?: number;
@@ -71,6 +85,8 @@ export interface DatasetSummary {
   };
   quality?: DatasetQualityBlock | null;
   notes?: string[];
+  dataset_dir?: string;
+  files?: DatasetFile[];
 }
 
 export class ApiError extends Error {
@@ -156,7 +172,7 @@ export const api = {
     request<{ events: any[]; next_since: number }>(`/api/crawl/jobs/${encodeURIComponent(jobId)}/events?since=${since}`),
 
   getHealthz: () =>
-    request<{ status: string; jobs: Record<string, number> }>('/api/healthz'),
+    request<{ status: string; auth_enabled?: boolean; crawl_jobs?: Record<string, number> }>('/api/healthz'),
 
   getUsage: () =>
     request<{
@@ -172,7 +188,7 @@ export const api = {
     }),
 
   listRuns: () =>
-    request<RunSummaryOut[]>('/api/runs'),
+    request<RunListItem[]>('/api/runs'),
 
   getRun: (runId: string) =>
     request<RunOut>(`/api/runs/${encodeURIComponent(runId)}`),

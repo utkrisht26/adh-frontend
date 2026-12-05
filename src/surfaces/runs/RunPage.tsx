@@ -1,18 +1,20 @@
 import { useEffect, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Download, Hammer, PencilLine, RotateCcw } from 'lucide-react';
-import { api, ApiError, type RunOut } from '../../lib/api';
+import { Hammer, PencilLine, RotateCcw } from 'lucide-react';
+import { api, ApiError, type DatasetSummary, type RunOut } from '../../lib/api';
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, runStages } from '../../lib/pipeline';
-import { downloadFile, formatCompact, formatCost, formatDate, formatDuration, formatNumber, formatRelative } from '../../lib/format';
+import { formatCompact, formatCost, formatDate, formatDuration, formatRelative } from '../../lib/format';
+import { describeOutcome } from '../../lib/outcome';
 import { LiveVial, Rack } from '../../components/Rack';
-import { Button, Callout, CountUp, Empty, ErrorState, LoadingState, PageHeader, Section, Stat, StatusBadge, Tabs, VialGauge } from '../../components/ui';
+import { Button, Callout, CountUp, Empty, ErrorState, LoadingState, PageHeader, Section, StatusBadge, Tabs, VialGauge } from '../../components/ui';
 import { useNow } from '../../lib/events';
 import { ApprovalGate } from './ApprovalGate';
 import { ActivityTrace, RecentActivity } from './ActivityTrace';
 import { DatasetReport } from './DatasetReport';
 import { useBuild } from '../../lib/runs';
 import { SourcePlan } from './SourcePlan';
+import { SpecSummary } from './SpecSummary';
 
 type View = 'review' | 'overview' | 'sources' | 'dataset' | 'activity' | 'spec';
 
@@ -52,6 +54,9 @@ function RunView({ run, refetch, refreshError }: { run: RunOut; refetch: () => v
   const restart = useMutation({ mutationFn: () => api.restartRun(run.run_id), onSuccess: fresh => { void client.invalidateQueries({ queryKey: ['runs'] }); navigate(`/runs/${fresh.run_id}`); } });
   const build = useBuild(run.run_id, refetch);
   const terminal = TERMINAL_RUN_STATUSES.includes(run.status);
+  // The stop reason picks which header action is the likely fix; that one is drawn as primary.
+  const fix = terminal ? describeOutcome(run.exit_reason, run.error) : null;
+  const fixAction = fix?.notable ? fix.action : null;
   const canCancel = ['discovering', 'acquiring'].includes(run.status);
 
   return <div className="stack">
@@ -62,36 +67,28 @@ function RunView({ run, refetch, refreshError }: { run: RunOut; refetch: () => v
       visual={<Rack size="l" stages={runStages(run.status, { hasDataset, hasPlan: !!run.plan })} />}
       actions={<>
         {canCancel && <Button variant="danger" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? 'Cancelling…' : 'Cancel run'}</Button>}
-        {terminal && <><Button onClick={() => navigate(`/runs/${run.run_id}/edit`)}><PencilLine size={15} />Edit and run again</Button>
-          <Button onClick={() => restart.mutate()} disabled={restart.isPending}><RotateCcw size={15} />{restart.isPending ? 'Starting…' : 'Run again'}</Button></>}
+        {terminal && <><Button variant={fixAction === 'edit' ? 'primary' : undefined} onClick={() => navigate(`/runs/${run.run_id}/edit`)}><PencilLine size={15} />Edit and run again</Button>
+          <Button variant={fixAction === 'rerun' ? 'primary' : undefined} onClick={() => restart.mutate()} disabled={restart.isPending}><RotateCcw size={15} />{restart.isPending ? 'Starting…' : 'Run again'}</Button></>}
       </>}
     />
 
     {refreshError != null && <ErrorState title="Couldn’t refresh this run" error={refreshError} retry={refetch} />}
-    {run.error && <Callout title={`Run stopped${run.exit_reason ? `: ${run.exit_reason.replaceAll('_', ' ')}` : ''}`}>{run.error}</Callout>}
+    {terminal && <StopReason run={run} />}
     {cancel.isError && <ErrorState title="Couldn’t cancel the run" error={cancel.error} />}
     {restart.isError && <ErrorState title="Couldn’t start a new run" error={restart.error} />}
 
     <Tabs<View> label="Run views" value={view} onChange={v => setParams({ view: v }, { replace: true })} items={views} />
 
-    {view === 'review' && <ApprovalGate run={run} refetch={refetch} />}
+    {view === 'review' && <ApprovalGate run={run} refetch={refetch} target={(spec.data as { target_size?: unknown } | undefined)?.target_size} />}
     {view === 'overview' && <div className="run-grid">
       <div className="stack">
-        {ACTIVE_RUN_STATUSES.includes(run.status) ? <LiveHero run={run} limits={limitsOf(spec.data)} /> : <>
-          <NextStep run={run} hasDataset={hasDataset} noDataset={noDataset} build={build} />
-          <dl className="stats stats--card">
-            <Stat label="Pages scraped" value={formatNumber(run.metrics?.pages_scraped)} />
-            <Stat label="LLM tokens" value={formatNumber(run.metrics?.llm_tokens)} />
-            <Stat label="Cost reported" value={formatCost(run.metrics?.cost_usd)} hint={run.metrics?.cost_usd == null ? 'Provider didn’t report cost' : undefined} />
-            <Stat label="Sources in plan" value={run.plan ? run.plan.sources?.length ?? 0 : '—'} />
-          </dl>
-        </>}
+        {ACTIVE_RUN_STATUSES.includes(run.status) ? <LiveHero run={run} limits={limitsOf(spec.data)} /> : <NextStep run={run} hasDataset={hasDataset} noDataset={noDataset} build={build} />}
         {hasDataset && <DatasetReport runId={run.run_id} status={run.status} summary={dataset.data!} brief />}
         {ACTIVE_RUN_STATUSES.includes(run.status) && <RecentActivity runId={run.run_id} status={run.status} />}
         {!!run.notes?.length && <Section title="Notes" aside={`${run.notes.length}`}><ul className="notes">{run.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></Section>}
       </div>
       <div className="stack">
-        <Budgets run={run} spec={spec} />
+        <Budgets run={run} spec={spec} build={dataset.data} />
         <Coverage run={run} />
       </div>
     </div>}
@@ -107,9 +104,7 @@ function RunView({ run, refetch, refreshError }: { run: RunOut; refetch: () => v
       : <ErrorState title="Couldn’t load the dataset summary" error={dataset.error} retry={() => void dataset.refetch()} />)}
     {build.isError && view === 'dataset' && <ErrorState title="Build didn’t start" error={build.error} />}
     {view === 'activity' && <ActivityTrace runId={run.run_id} status={run.status} />}
-    {view === 'spec' && <Section title="Job spec" aside={<Button size="s" disabled={!spec.data} onClick={() => downloadFile(`${run.run_id}-spec.json`, JSON.stringify(spec.data, null, 2))}><Download size={13} />Download JSON</Button>} flush>
-      {spec.isError ? <div className="card__body"><ErrorState title="Couldn’t load the job spec" error={spec.error} retry={() => void spec.refetch()} /></div> : <pre className="code-block">{spec.data ? JSON.stringify(spec.data, null, 2) : 'Loading…'}</pre>}
-    </Section>}
+    {view === 'spec' && <SpecSummary runId={run.run_id} spec={spec} />}
   </div>;
 }
 
@@ -147,12 +142,6 @@ function LiveHero({ run, limits }: { run: RunOut; limits: Limits | null }) {
       <p className="big-number">{big}</p>
       <p className="hero__unit">{unit}</p>
       <p className="hero__text">{hero.text}</p>
-      <dl className="stats stats--plain">
-        <Stat label="Pages scraped" value={<CountUp value={m?.pages_scraped ?? 0} />} />
-        <Stat label="LLM tokens" value={<CountUp value={m?.llm_tokens ?? 0} format={formatCompact} />} />
-        <Stat label="Cost reported" value={formatCost(m?.cost_usd)} />
-        <Stat label="Running for" value={formatDuration(elapsed)} />
-      </dl>
     </div>
   </section>;
 }
@@ -171,21 +160,39 @@ function NextStep({ run, hasDataset, noDataset, build }: { run: RunOut; hasDatas
   return null;
 }
 
-function Budgets({ run, spec }: { run: RunOut; spec: { data?: { limits?: Record<string, unknown> | null }; isPending: boolean; isError: boolean; error: unknown } }) {
-  const limits = limitsOf(spec.data);
+/**
+ * What the run has used, against its ceilings. This is the one place spend lives on the
+ * overview, so every metric shows even when the spec sets no limit for it.
+ */
+function Budgets({ run, spec, build }: { run: RunOut; spec: { data?: { limits?: Record<string, unknown> | null }; isPending: boolean; isError: boolean; error: unknown }; build?: DatasetSummary }) {
+  const limits = limitsOf(spec.data) ?? {};
   const live = ACTIVE_RUN_STATUSES.includes(run.status);
-  const now = useNow(5000, live);
+  const now = useNow(1000, live);
   const m = run.metrics;
   const elapsed = Math.max(0, ((live ? now : Date.parse(run.updated_at)) - Date.parse(run.created_at)) / 1000);
-  return <Section title="Budget" aside={live ? 'Stops at the first ceiling it reaches' : undefined} className="budget">
-    {spec.isPending ? <LoadingState rows={3} /> : spec.isError ? <ErrorState title="Couldn’t load limits" error={spec.error} /> : !limits ? <p className="faint">No limits saved with this run.</p> : <div className="budget__list">
-      {limits.max_cost_usd != null && <VialGauge label="Spend" value={m?.cost_usd ?? 0} unknown={m?.cost_usd == null} limit={limits.max_cost_usd} format={v => formatCost(v)} />}
-      {limits.max_llm_tokens != null && <VialGauge label="Model tokens" value={m?.llm_tokens ?? 0} limit={limits.max_llm_tokens} format={formatCompact} />}
-      {limits.max_runtime_seconds != null && <VialGauge label="Time" value={elapsed} limit={limits.max_runtime_seconds} format={formatDuration} />}
-      {limits.max_pages_scraped != null && <VialGauge label="Pages gathered" value={m?.pages_scraped ?? 0} limit={limits.max_pages_scraped} />}
-      {limits.max_storage_mb != null && <p className="faint budget__fine">Storage ceiling {limits.max_storage_mb.toLocaleString()} MB</p>}
+  const b = build?.metrics;
+  return <Section title="Budget" aside={live ? 'Stops at the first limit it reaches' : 'Discovery and gathering'} className="budget">
+    {spec.isPending ? <LoadingState rows={3} /> : <div className="budget__list">
+      {spec.isError && <ErrorState title="Couldn’t load limits" error={spec.error} />}
+      <VialGauge label="Spend" value={m?.cost_usd ?? 0} unknown={m?.cost_usd == null && (m?.llm_tokens ?? 0) > 0} limit={limits.max_cost_usd} format={v => formatCost(v)} note={m?.cost_usd == null && (m?.llm_tokens ?? 0) > 0 ? 'The model provider didn’t report cost' : undefined} />
+      <VialGauge label="Model tokens" value={m?.llm_tokens ?? 0} limit={limits.max_llm_tokens} format={formatCompact} />
+      <VialGauge label={live ? 'Running for' : 'Took'} value={elapsed} limit={limits.max_runtime_seconds} format={formatDuration} />
+      <VialGauge label="Pages gathered" value={m?.pages_scraped ?? 0} limit={limits.max_pages_scraped} />
+      {limits.max_storage_mb != null && <p className="faint budget__fine">Storage limit {limits.max_storage_mb.toLocaleString()} MB</p>}
+      {b && <p className="budget__build">Building the dataset used <strong className="num">{formatCompact(b.llm_tokens ?? 0)}</strong> more tokens{b.cost_usd != null ? <>, <strong className="num">{formatCost(b.cost_usd)}</strong></> : ''}.</p>}
     </div>}
   </Section>;
+}
+
+/** Why a finished run stopped, in plain words. The header's matching action is highlighted as the fix. */
+function StopReason({ run }: { run: RunOut }) {
+  const outcome = describeOutcome(run.exit_reason, run.error);
+  if (!outcome?.notable) return null;
+  const isLimit = run.exit_reason?.startsWith('max_');
+  return <Callout tone={run.status === 'succeeded' ? 'human' : 'bad'} title={outcome.title}>
+    <p>{outcome.text}</p>
+    {run.error && !isLimit && <p className="data callout__error">{run.error}</p>}
+  </Callout>;
 }
 
 function Coverage({ run }: { run: RunOut }) {

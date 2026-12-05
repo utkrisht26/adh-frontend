@@ -73,17 +73,22 @@ small overshoot (`--bounce`) for checkboxes and switches.
    long low shadow). Lists inside cards are hairline-divided rows.
 4. **Every status has a text label.** Colour is never the only signal.
 5. **Keyboard first on the approval gate:** `j`/`k` move, `space` toggles, `a`/`x` include or
-   skip, `enter` expands details.
+   skip, `enter` expands details. The shortcuts live behind the keyboard button, not on screen.
+6. **Show each number once.** A screen has one home for each figure (spend lives in Budget, the
+   shipped count in the big number). Don't repeat it in a stats row.
+7. **Flag the exception, not the rule.** A clean license or a recent source gets no badge; only
+   problems do. IDs (run, crawl, operation) sit in tooltips and raw views, not in rows.
+8. **Say why it stopped, in words.** Exit codes go through `lib/outcome.ts` and come with the
+   likely fix; the matching header action is drawn as the primary button.
 
 ## Screens
 
 | Route | Screen |
 |---|---|
-| `/runs` | Runs waiting for you (ochre banner), "In the lab" cards for active runs, then all runs with tiny racks |
+| `/runs` | Runs waiting for you (ochre banner), "In the lab" cards for active runs with spend so far, then finished runs with outcome, records and spend |
 | `/runs/new` | Profile cards, the schema-driven job spec form (`GET /api/specs/schema`) with a section nav and a "What happens next" rail, or YAML; glass action bar |
-| `/runs/:id` | Title with the large rack, then tabs: Review sources (when waiting) or Overview (live vial, activity, budgets), Sources, Dataset, Activity, Job spec |
+| `/runs/:id` | Title with the large rack and the stop reason, then tabs: Review sources (when waiting; estimate against target, discovery notes) or Overview (live vial, activity, budget), Sources, Dataset (sieve, files), Activity (grouped lines), Job spec (readable summary, raw JSON behind a toggle) |
 | `/runs/:id/edit` | Job spec form prefilled from a finished run; starts a new run |
 | `/datasets` | Gathered runs on the left, dataset report with the sieve on the right |
-| `/crawl`, `/crawl/new`, `/crawl/:id` | Standalone crawler: jobs, new crawl, the keep or drop flow with every decision and kept pages |
-| `/usage` | Crawler LLM token usage |
+| `/crawl`, `/crawl/new`, `/crawl/:id` | Standalone crawler: LLM judge usage, jobs with counts per status, new crawl, the keep or drop flow with every decision and kept pages (`/usage` redirects here) |
 | `/settings` | API key for the server |

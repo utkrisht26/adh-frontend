@@ -9,10 +9,9 @@ const NAV = [
   { to: '/runs', label: 'Runs' },
   { to: '/datasets', label: 'Datasets' },
   { to: '/crawl', label: 'Crawler' },
-  { to: '/usage', label: 'Usage' },
 ];
 
-const TITLES: Record<string, string> = { runs: 'Runs', datasets: 'Datasets', crawl: 'Crawler', usage: 'Usage', settings: 'Connection' };
+const TITLES: Record<string, string> = { runs: 'Runs', datasets: 'Datasets', crawl: 'Crawler', settings: 'Connection' };
 
 /** Three meshes narrowing to one drop: the sieve, as a mark. */
 export function Mark() {

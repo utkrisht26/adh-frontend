@@ -74,7 +74,7 @@ export function CrawlNew() {
         <div className="field"><span className="field__label">Relevance judge</span>
           <Segmented<Judge> label="Relevance judge" value={judge} onChange={setJudge} items={[{ value: 'none', label: 'Keep everything' }, { value: 'bm25', label: 'Keyword score (BM25)' }, { value: 'llm', label: 'LLM judge' }]} />
         </div>
-        {judge === 'llm' && <Field label="Model" htmlFor="model" hint="Leave empty to use the server’s default chat model. LLM judging spends tokens; see Usage."><input id="model" placeholder="Server default" value={llmModel} onChange={e => setLlmModel(e.target.value)} /></Field>}
+        {judge === 'llm' && <Field label="Model" htmlFor="model" hint="Leave empty to use the server’s default chat model. LLM judging spends tokens; the Crawler page shows the running total."><input id="model" placeholder="Server default" value={llmModel} onChange={e => setLlmModel(e.target.value)} /></Field>}
         {judge !== 'none' && <div className="field">
           <label className="field__label" htmlFor="thr">Keep pages scoring at least <span className="num">{threshold.toFixed(2)}</span></label>
           <input id="thr" type="range" min={0} max={1} step={0.05} value={threshold} onChange={e => setThreshold(Number(e.target.value))} className="range" />

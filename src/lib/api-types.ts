@@ -669,6 +669,30 @@ export interface components {
     RestartRequest: {
       spec?: components["schemas"]["JobSpec-Input"] | null;
     };
+    /**
+     * RunListItemOut
+     * @description A row of the runs list: the summary plus what the run spent and produced.
+     */
+    RunListItemOut: {
+      /** Run Id */
+      run_id: string;
+      /** Job Id */
+      job_id: string;
+      /** Status */
+      status: string;
+      /** Created At */
+      created_at: string;
+      /** Updated At */
+      updated_at: string;
+      /** Exit Reason */
+      exit_reason?: string | null;
+      /** Error */
+      error?: string | null;
+      metrics?: components["schemas"]["MetricsOut"];
+      build_metrics?: components["schemas"]["MetricsOut"] | null;
+      /** Records */
+      records?: number | null;
+    };
     /** RunOut */
     RunOut: {
       /** Run Id */
@@ -1002,7 +1026,7 @@ export interface operations {
       /** @description Successful Response */
       200: {
         content: {
-          "application/json": components["schemas"]["RunSummaryOut"][];
+          "application/json": components["schemas"]["RunListItemOut"][];
         };
       };
     };
