@@ -58,7 +58,7 @@
 .seg button:hover { color: var(--blue); }
 .seg [aria-pressed=true], .seg [aria-pressed=true]:hover { background: var(--ink); color: var(--snow); }
 .find { display: flex; align-items: center; gap: 8px; width: 260px; background: var(--quiet); border-radius: 10px; padding: 0 12px; height: 40px; }
-.find input { border: 0; background: none; width: 100%; outline: 0; }
+.find input { border: 0; background: none; width: 100%; height: 100%; padding: 0; outline: 0; }
 .find:focus-within { outline: 3px solid var(--focus); }
 .find input::placeholder { color: var(--soft); opacity: 1; }
 .switch { display: inline-grid; place-items: center; height: 36px; flex: none; vertical-align: middle; }
@@ -175,25 +175,12 @@ input[type=range] { width: 100%; height: 36px; accent-color: var(--on); }
 .stops--tell .stop--waiting small { color: var(--soft); font-weight: 500; }
 
 /* limits as journeys: the small engine is how far along the line this run is */
-.limits li { display: grid; grid-template-columns: 104px 1fr minmax(94px, auto) 72px; gap: 12px; align-items: center; min-height: 46px; }
+.limits li { display: grid; grid-template-columns: 104px 1fr minmax(94px, auto) 58px; gap: 12px; align-items: center; min-height: 46px; }
 .limits span, .limits small { color: var(--soft); }
+.limits small { font-size: 14px; white-space: nowrap; }
 .limits b { text-align: right; }
 .limits i { height: 4px; border-radius: 2px; background: var(--knob); margin: 8px 14px 0; position: relative; }
 .limits__open { opacity: .45; }
 .limits u { position: absolute; top: -17px; margin-left: -15px; width: 30px; height: 18px; border-radius: 5px 10px 4px 4px; background: linear-gradient(90deg, #FFF1B8 0 0) 5px 4px / 7px 6px no-repeat, linear-gradient(90deg, #FFF1B8 0 0) 16px 4px / 8px 6px no-repeat, linear-gradient(#FFC629 62%, #10203F 62% 82%, #FFC629 82%); transition: left 1s var(--roll); }
 .limits .limits__hit b { color: var(--red); }
 .limits .limits__hit u { background: var(--lamp-red); }
-
-@media (max-width: 900px) {
-  .stops { grid-template-columns: 1fr; margin-bottom: 28px; }
-  .stops li { padding: 0 0 18px 36px; }
-  .stops li::before { top: 10px; bottom: -10px; left: 9px; right: auto; width: 4px; height: auto; }
-  .stops li:last-child::before { display: none; }
-  .depart { padding: 8px 16px 14px; border-radius: 14px; }
-  .depart .bar .find { margin-left: 0; flex: 1 1 200px; }
-}
-@media (max-width: 700px) {
-  .limits li { grid-template-columns: 1fr auto auto; gap: 0 8px; padding: 8px 0 14px; }
-  .limits i { grid-column: 1 / -1; grid-row: 2; margin: 20px 14px 0; }
-  .find { width: 100%; }
-}

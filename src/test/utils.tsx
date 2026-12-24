@@ -22,3 +22,8 @@ export function renderAt(path: string, routePattern: string, element: React.Reac
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
   return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><Routes><Route path={routePattern} element={element} /><Route path="*" element={<p>elsewhere</p>} /></Routes></MemoryRouter></QueryClientProvider>);
 }
+
+/** Makes the window as wide as this for `max-width` queries. Undone by `vi.unstubAllGlobals()`. */
+export function windowWidth(px: number) {
+  vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: px <= Number(media.match(/max-width: (\d+)px/)?.[1] ?? 0), addEventListener() {}, removeEventListener() {} }));
+}

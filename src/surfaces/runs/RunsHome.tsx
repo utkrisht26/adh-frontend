@@ -3,7 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { RotateCw } from 'lucide-react';
 import { api, type RunListItem, type RunOut } from '../../lib/api';
-import { listStages, runStages } from '../../lib/pipeline';
+import { listStages } from '../../lib/pipeline';
 import { addSpend, formatCompact, formatCost, formatDate, formatNumber, formatRelative, formatSpan, plural, capitalize, secondsSince } from '../../lib/format';
 import { describeOutcome } from '../../lib/outcome';
 import { FailedPage, Page } from '../../app/Page';
@@ -45,7 +45,7 @@ export function RunsHome() {
 
   const [title, lead] = headline(held, moving);
   const active = held.length + moving.length > 0;
-  return <Page art={night} height={300} sky="bare" className="runs" title={title} lead={lead}
+  return <Page art={night} height={300} title={title} lead={lead}
     actions={!active && <LinkButton kind="go" to="/runs/new">Plan a train</LinkButton>}>
     {active && <StageBoards />}
     {active && <section className="map wrap" aria-label="Runs on the line">
@@ -87,7 +87,6 @@ function Lane({ run, note, held, loads, children }: { run: RunListItem; note: st
     <LaneTrack stage={STAGE_AT[run.status] ?? 0} held={held} loads={loads} />
     <div className="lane__who"><Link to={`/runs/${run.run_id}`} title={run.job_id}>{run.job_id}</Link><small>{note}</small></div>
     {children}
-    <StageDots stages={runStages(run.status)} />
   </div>;
 }
 
@@ -136,7 +135,7 @@ function History({ runs, busy, refresh, restarting, onRestart }: { runs: RunList
       <IconButton label="Refresh runs" onClick={refresh} disabled={busy}><RotateCw size={18} className={busy ? 'spin' : ''} /></IconButton>
     </div>
     {!visible.length ? <p className="depart__none">{total ? 'No run matches. Clear the search or pick All.' : 'No run has finished yet. They land here when they arrive, stop or are cancelled.'}</p>
-      : <div className="scroll-x"><table className="table board">
+      : <div className="scroll-x"><table className="table board runs">
         <thead><tr><th scope="col">Run</th><th scope="col">How far it got</th><th scope="col">Outcome</th><th scope="col">Records</th><th scope="col">Spend</th><th scope="col">Finished</th><th scope="col"><span className="sr-only">Next step</span></th></tr></thead>
         <tbody>{visible.map(run => <Row key={run.run_id} run={run} restarting={restarting === run.run_id} disabled={!!restarting} onRestart={() => onRestart(run.run_id)} />)}</tbody>
       </table></div>}
@@ -179,7 +178,7 @@ function Spend({ run }: { run: RunListItem }) {
 }
 
 function Waiting() {
-  return <Page art={night} height={300} sky="bare" title="Checking the line" lead="Asking the server where every train is.">
+  return <Page art={night} height={300} title="Checking the line" lead="Asking the server where every train is.">
     <StageBoards />
     <section className="map wrap load" role="status" aria-label="Loading runs"><Strips />{[60, 74, 52].map(w => <div className="lane" key={w}><LaneTrack stage={-1} /><div className="lane__who"><span className="sk" style={{ width: `${w}%` }} /><span className="sk" style={{ width: `${w - 12}%`, height: 11, marginTop: 9 }} /></div></div>)}</section>
     <section className="wrap load" aria-hidden="true"><div className="depart"><div className="bar"><h2>Arrived or stopped</h2></div>

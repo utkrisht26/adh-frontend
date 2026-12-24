@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { api, type PageOut } from '../../lib/api';
 import { downloadFile, formatDuration, plural } from '../../lib/format';
 import { decisions, dedupeEvents, describeEvent, installCommand, pageName, readableError, splitUrl, verdictLabel, type CrawlEvent } from '../../lib/crawl';
+import { PHONE, bringUp } from '../../lib/window';
 import { FailedPage, LoadingPage, Page, type Crumb } from '../../app/Page';
 import { points, trolleyStuck } from '../../scene/scenes';
 import { Button, Command, LinkButton, Note, Problem, Segmented } from '../../components/ui';
@@ -26,6 +27,7 @@ export function CrawlJob() {
   const [show, setShow] = useState<Show>('all');
   const cursor = useRef(0);
   const feed = useRef<HTMLDivElement>(null);
+  const panes = useRef<HTMLDivElement>(null);
 
   const job = useQuery({
     queryKey: ['job', jobId], queryFn: () => api.getJob(jobId),
@@ -101,8 +103,8 @@ export function CrawlJob() {
       {cancel.isError && <Problem title="Couldn’t stop the crawl" error={cancel.error} />}
       {j.status !== 'failed' && j.warning && <Note title={active ? 'Something to know' : 'It finished with a problem'}><p className="break">{j.warning}</p></Note>}
     </div>}
-    <div className="wrap panes">
-      <section className="pane" aria-labelledby="decisions">
+    <div className="wrap panes" ref={panes}>
+      <section className="pane pane--calls" aria-labelledby="decisions">
         <div className="bar"><h2 id="decisions">Every decision</h2></div>
         <Segmented<Show> label="Show" value={show} onChange={setShow} items={[{ value: 'all', label: 'All' }, { value: 'kept', label: 'Kept' }, { value: 'left', label: 'Left out' }, { value: 'failed', label: 'Failed' }]} />
         <div className="pane__list" ref={feed} tabIndex={0} role="region" aria-label="Decisions" onScroll={() => { const el = feed.current; if (el) setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 40); }}>
@@ -111,10 +113,10 @@ export function CrawlJob() {
         </div>
         {active && !follow && <div className="foot"><Button onClick={() => { setFollow(true); if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }}>Jump to newest</Button></div>}
       </section>
-      <section className="pane" aria-labelledby="kept">
+      <section className="pane pane--kept" aria-labelledby="kept">
         <div className="bar"><h2 id="kept">Kept pages</h2></div>
         <Segmented<SortKey> label="Sort by" value={sort} onChange={setSort} items={[{ value: 'score', label: 'Score' }, { value: 'tokens', label: 'Length' }, { value: 'depth', label: 'Depth' }]} />
-        {pages.length ? <ul className="kept pane__list">{pages.map((p, i) => <li key={`${p.url}-${i}`}><button type="button" aria-current={p === current} title={p.url} onClick={() => setPicked(p.url)}>
+        {pages.length ? <ul className="kept pane__list">{pages.map((p, i) => <li key={`${p.url}-${i}`}><button type="button" aria-current={p === current} title={p.url} onClick={() => { setPicked(p.url); if (window.matchMedia(PHONE).matches) requestAnimationFrame(() => bringUp(panes.current?.querySelector('.reader'))); }}>
           <Score value={p.relevance_score} label="on topic" /><span><b>{pageName(p.url)}</b><small>{plural(p.token_estimate ?? 0, 'token')}, {depthOf(p)}</small></span>
         </button></li>)}</ul> : <p className="hint">{kept > 0 ? active ? `${plural(kept, 'page')} kept so far. This server lists them when the crawl ends.` : `It kept ${plural(kept, 'page')}, but the server didn’t send their text.` : active ? 'None yet.' : 'It kept no pages. A lower score to pass, or other topic words, may help.'}</p>}
       </section>

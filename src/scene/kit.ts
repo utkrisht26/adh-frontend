@@ -9,13 +9,11 @@ export const YELLOW = '#FFC629';
 const YELLOW_DARK = '#D99A00';
 export const GRAY = '#8DA2C2';
 export const GRAY_DARK = '#657BA0';
-/** Below this width a scene switches to its small composition. */
-export const NARROW = 900;
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 const each = <T,>(items: readonly T[], draw: (item: T, i: number) => string) => items.map(draw).join('');
 
-export const unit = (W: number) => (W > NARROW ? 1.5 : W > 560 ? 1.25 : 1);
+export const unit = (W: number) => (W > 900 ? 1.5 : W > 560 ? 1.25 : 1);
 
 const box = (x: number, y: number, s: number, c = YELLOW, d = YELLOW_DARK) =>
   `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${s}" height="${s}" rx="${s * 0.16}" fill="${c}"/><rect x="${x.toFixed(1)}" y="${(y + s * 0.62).toFixed(1)}" width="${s}" height="${s * 0.38}" rx="${s * 0.16}" fill="${d}"/>`;
@@ -69,15 +67,14 @@ const moonAt = (x: number, y: number) => `<path transform="translate(${x} ${y})"
 
 /** Night sky, hills and snow, with the ground at `gy`. `move` lets the hills pass by. */
 export const backdrop = (W: number, H: number, gy: number, { move = false, moon = true, pines = [0.08, 0.2, 0.47, 0.58, 0.83, 0.95] }: { move?: boolean; moon?: boolean; pines?: number[] } = {}) =>
-  `<defs><linearGradient id="night-sky" x1="0" x2="0" y1="0" y2="1"><stop style="stop-color:var(--sky-1)"/><stop offset=".62" style="stop-color:var(--sky-2)"/><stop offset="1" style="stop-color:var(--sky-3)"/></linearGradient></defs><rect width="${W}" height="${gy + 20}" fill="url(#night-sky)"/>${moon && W > NARROW ? moonAt(W * 0.7, 112) : ''}
+  `<defs><linearGradient id="night-sky" x1="0" x2="0" y1="0" y2="1"><stop style="stop-color:var(--sky-1)"/><stop offset=".62" style="stop-color:var(--sky-2)"/><stop offset="1" style="stop-color:var(--sky-3)"/></linearGradient></defs><rect width="${W}" height="${gy + 20}" fill="url(#night-sky)"/>${moon && W >= 900 ? moonAt(W < 1200 ? W - 76 : W * 0.7, W < 1200 ? 128 : 112) : ''}
     <g class="${move ? 'far' : ''}">${hill(W * 2, gy, 74, W > 750 ? W / 3 : W, 1, 'var(--hill-1)')}</g><g class="${move ? 'near' : ''}">${hill(W * 2, gy, 34, W > 700 ? W / 4 : W / 2, 3, 'var(--hill-2)')}${each([...pines, ...pines.map(f => f + 1)], (f, i) => pine(W * f, gy + 1, 0.62 + 0.2 * (i % 3)))}</g><rect y="${gy - 1}" width="${W}" height="${Math.max(0, H - gy + 1)}" fill="var(--snow)"/>`;
 
-/** Falling snow. It keeps clear of the words, which sit top left, and below them on a small window. */
-export const flakes = (W: number, y = 90) => {
-  const small = W <= NARROW;
-  const x0 = small ? 0 : Math.max(700, (W - 1360) / 2 + 700);
-  const top = small ? 300 : y;
-  return `<g fill="#fff">${each(range(18), i => `<circle class="fl" style="animation-delay:${-(i * 0.83) % 7}s;animation-duration:${6 + (i % 4)}s" cx="${small ? Math.round(((i * 0.618) % 1) * W) : x0 + ((i * 131 + 23) % Math.max(200, W - x0 - 20))}" cy="${top + ((i * 47) % 130)}" r="${2 + (i % 3) * 0.7}"/>`)}</g>`;
+/** Falling snow. It keeps clear of the words: under them from `top`, where they end, or right of them when that is 0. */
+export const flakes = (W: number, top: number, y = 90) => {
+  const beside = !top;
+  const x0 = Math.max(700, (W - 1360) / 2 + 700);
+  return `<g fill="#fff">${each(range(beside ? 18 : 12), i => `<circle class="fl" style="animation-delay:${-(i * 0.83) % 7}s;animation-duration:${6 + (i % 4)}s" cx="${beside ? x0 + ((i * 131 + 23) % Math.max(200, W - x0 - 20)) : (i * 97 + 23) % W}" cy="${beside ? y + ((i * 47) % 130) : top + 6 + ((i * 37) % 60)}" r="${2 + (i % 3) * (beside ? 0.7 : 0.6)}"/>`)}</g>`;
 };
 
 /** A long goods station with `n` crates on its platform. */
@@ -125,8 +122,7 @@ export const signpost = (x: number, y: number, u: number, arms: readonly boolean
 
 /** A long wagon with room for a name on its side. Drawn at x 0, so a transform can roll it along. */
 export const longWagon = (y: number, w: number, n: number) => {
-  const s = w < 90 ? 8 : 15;
-  const cols = Math.max(1, Math.floor((w - (w < 90 ? 4 : 12)) / (s + 1.5)));
-  const axles = w < 60 ? [9, w - 9] : [20, 36, w - 36, w - 20];
-  return `${crates(n, cols, s, (w - cols * (s + 1.5) + 1.5) / 2, y - 45)}<rect x="0" y="${y - 46}" width="${w}" height="30" rx="4" fill="#2B4C8C"/><rect x="0" y="${y - 46}" width="${w}" height="5" rx="2.5" fill="#5E86CC"/><rect x="-4" y="${y - 18}" width="${w + 8}" height="5" fill="var(--iron)"/>${each(axles, a => wheel(a, y - 6.5, 7))}`;
+  const s = 15;
+  const cols = Math.max(1, Math.floor((w - 12) / (s + 1.5)));
+  return `${crates(n, cols, s, (w - cols * (s + 1.5) + 1.5) / 2, y - 45)}<rect x="0" y="${y - 46}" width="${w}" height="30" rx="4" fill="#2B4C8C"/><rect x="0" y="${y - 46}" width="${w}" height="5" rx="2.5" fill="#5E86CC"/><rect x="-4" y="${y - 18}" width="${w + 8}" height="5" fill="var(--iron)"/>${each([20, 36, w - 36, w - 20], a => wheel(a, y - 6.5, 7))}`;
 };

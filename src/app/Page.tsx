@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { ApiError, isOffline } from '../lib/api';
 import { Art } from '../scene/Art';
-import { darkStation, endOfLine, quietLine, type Scene } from '../scene/scenes';
+import { darkStation, endOfLine, quietLine, type Room, type Scene } from '../scene/scenes';
 import { Button, Command, LinkButton } from '../components/ui';
 import { useConsole } from './console';
 
@@ -11,8 +11,9 @@ export interface Crumb { label: string; to?: string }
 interface PageProps {
   title: ReactNode;
   children?: ReactNode;
-  /** A scene, or an element that draws its own. */
+  /** A scene, or an element that draws its own and says here how much room it needs. */
   art: Scene | ReactNode;
+  room?: Room;
   /** Height of the picture on a wide window. */
   height?: number;
   /** The picture is the page: it fills the window, with the words and buttons on the sky. */
@@ -27,17 +28,16 @@ interface PageProps {
   /** Drawn right under the picture, across the whole window. */
   under?: ReactNode;
   className?: string;
-  /** How much room the picture needs under the words on a narrow window. */
-  sky?: 'bare' | 'yard' | 'station';
 }
 
 const isScene = (art: PageProps['art']): art is Scene => !!art && typeof art === 'object' && 'draw' in art;
 
 /** Every page: a scene with the headline on its sky, then the content on the snow. */
-export function Page({ title, children, art, height = 330, full, lead, crumbs, meta, actions, extra, under, className = '', sky }: PageProps) {
+export function Page({ title, children, art, room = [0, 0, 0], height = 330, full, lead, crumbs, meta, actions, extra, under, className = '' }: PageProps) {
   const { notices } = useConsole();
+  const [phone, tablet, laptop] = isScene(art) ? art.room : room;
   return <div className={className || undefined}>
-    <header className={`hero${full ? ' hero--full' : ''}${sky ? ` hero--${sky}` : ''}`} style={{ '--hero': `${height}px` } as CSSProperties}>
+    <header className={`hero${full ? ' hero--full' : ''}`} style={{ '--hero': `${height}px`, '--room-s': `${phone}px`, '--room-m': `${tablet}px`, '--room-l': `${laptop}px` } as CSSProperties}>
       {isScene(art) ? <Art scene={art} /> : art}
       <div className="wrap hero__say">
         {crumbs && <nav className="crumbs" aria-label="You are here">{crumbs.map((c, i) => <span key={i}>{i > 0 && <ChevronRight size={14} aria-hidden="true" />}{c.to ? <Link to={c.to}>{c.label}</Link> : <b aria-current="page">{c.label}</b>}</span>)}{meta && <small>{meta}</small>}</nav>}

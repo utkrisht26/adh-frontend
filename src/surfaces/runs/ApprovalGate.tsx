@@ -5,19 +5,19 @@ import { ChevronDown, ExternalLink } from 'lucide-react';
 import { api, type PlanSourceOut, type RunOut } from '../../lib/api';
 import { groupSources, originOf, sourceFlags, sourceName } from '../../lib/runs';
 import { formatDay, formatScore, plural } from '../../lib/format';
+import { STACKED, still, useWindow } from '../../lib/window';
 import { Page, type Crumb } from '../../app/Page';
 import { Yard } from '../../scene/Art';
 import { wagonCrate } from '../../scene/crates';
-import { emptyWagons } from '../../scene/scenes';
+import { YARD_ROOM, emptyWagons } from '../../scene/scenes';
 import { Bars } from '../../components/line';
-import { Button, Facts, LinkButton, Problem, Switch } from '../../components/ui';
+import { Button, Facts, LinkButton, Problem, SendBar, Switch } from '../../components/ui';
 import { Score } from './SourcePlan';
 
 /** How long the train takes to drive off once it is sent. */
 const LEAVING_MS = 1900;
 const isUrl = (s: string) => /^https?:\/\//.test(s);
 const flip = (set: Set<string>, id: string, on = !set.has(id)) => { const next = new Set(set); if (on) next.add(id); else next.delete(id); return next; };
-const still = () => typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 interface Props {
   run: RunOut;
@@ -48,6 +48,7 @@ export function ApprovalGate({ run, refetch, onLeaving, target, page, tabs, prob
   const [synthesis, setSynthesis] = useState(true);
   const [reason, setReason] = useState('');
   const [leaving, setLeaving] = useState(false);
+  const stacked = useWindow(STACKED);
   const rows = useRef<Record<string, HTMLTableRowElement | null>>({});
   const desk = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -108,17 +109,19 @@ export function ApprovalGate({ run, refetch, onLeaving, target, page, tabs, prob
   const goal = (target && typeof target === 'object' ? target : {}) as { records?: number | null; tokens?: number | null };
   const records = typeof goal.records === 'number' ? goal.records : null;
   const short = records != null ? records - likely : 0;
+  const verdict = nothing ? 'Nothing chosen yet.' : records == null ? (typeof goal.tokens === 'number' ? `Your target is ${goal.tokens.toLocaleString()} tokens. This estimate is in records.` : `${chosen.length} of ${plural(ordered.length, 'source')} chosen.`)
+    : short > 0 ? `${short.toLocaleString()} short of your target of ${records.toLocaleString()}.` : `Enough for your target of ${records.toLocaleString()}.`;
   const crate = wagonCrate(wagons);
   const send = approve.isPending || leaving ? 'Sending the train…' : chosen.length ? `Send the train with ${plural(chosen.length, 'source')}` : writes ? 'Send it with model-written records only' : 'Choose a source first';
 
-  return <Page {...page} sky="yard" height={470} title={ordered.length ? 'Which wagons should go?' : 'No outside sources to choose from'}
+  return <Page {...page} className={reviewing ? 'has-send' : ''} room={YARD_ROOM} height={470} title={ordered.length ? 'Which wagons should go?' : 'No outside sources to choose from'}
     lead={leaving ? 'The signal is green. Your train is on its way.' : ordered.length ? `One crate is ${plural(crate, 'record')}. Switch a source off and its wagon rolls to the siding.` : 'The model can write all of these records itself, if you let it.'}
     art={<Yard wagons={wagons} taken={taken} hover={hover ?? null} onHover={setHover} light={leaving ? 'green' : 'red'} leaving={leaving} />}>
     <div className="wrap stack">{tabs}{problems}{cancelProblem}
       {children ?? <div className="desk" ref={desk}>
         <div>
           <table className="table pick">
-            <thead><tr><th scope="col"><span className="sr-only">Take it</span></th><th scope="col">Source</th><th scope="col" className="hide-s">License</th><th scope="col" className="hide-s">Published</th><th scope="col" className="hide-s">On topic</th><th scope="col" className="r">Records</th><th scope="col"><span className="sr-only">Details</span></th></tr></thead>
+            <thead><tr><th scope="col"><span className="sr-only">Take it</span></th><th scope="col">Source</th><th scope="col">License</th><th scope="col">Published</th><th scope="col">On topic</th><th scope="col" className="r">Records</th><th scope="col"><span className="sr-only">Details</span></th></tr></thead>
             {groups.map(({ aspect, sources }) => {
               const all = sources.every(s => taken.has(s.source_id));
               return <tbody key={aspect.aspect_id}>
@@ -134,12 +137,12 @@ export function ApprovalGate({ run, refetch, onLeaving, target, page, tabs, prob
               <tr className={synthesis ? 'source' : 'source source--off'} onClick={e => { if (!(e.target as HTMLElement).closest('button')) setSynthesis(!synthesis); }}>
                 <td><Switch checked={synthesis} onChange={setSynthesis} label="Take model-written records" /></td>
                 <td><b>{written.map(a => a.topic).join(', ')}</b><small>Written by the generator models in your job spec</small></td>
-                <td className="hide-s" /><td className="hide-s" /><td className="hide-s" /><td className="r dim">Not counted</td><td />
+                <td /><td /><td /><td className="r dim">Not counted</td><td />
               </tr>
             </tbody>}
           </table>
           <div className="cols2 under"><SearchNotes notes={plan?.notes} />
-            {ordered.length > 0 && <section><h2>Quicker with the keyboard</h2><p className="keys"><kbd>J</kbd><kbd>K</kbd> move <kbd>Space</kbd> take or leave <kbd>A</kbd> take <kbd>X</kbd> leave <kbd>Enter</kbd> details</p></section>}
+            {ordered.length > 0 && <section className="keys-help"><h2>Quicker with the keyboard</h2><p className="keys"><kbd>J</kbd><kbd>K</kbd> move <kbd>Space</kbd> take or leave <kbd>A</kbd> take <kbd>X</kbd> leave <kbd>Enter</kbd> details</p></section>}
           </div>
         </div>
 
@@ -147,17 +150,19 @@ export function ApprovalGate({ run, refetch, onLeaving, target, page, tabs, prob
           <h2>This train</h2>
           <p className="ticket__total"><b>{likely.toLocaleString()}</b> records likely</p>
           {records != null && <div className="goal" aria-hidden="true"><i style={{ width: `${Math.min(100, (likely / Math.max(1, records)) * 50)}%` }} /><span>Target {records.toLocaleString()}</span></div>}
-          <p className="hint" aria-live="polite">{nothing ? 'Nothing chosen yet.' : records == null ? (typeof goal.tokens === 'number' ? `Your target is ${goal.tokens.toLocaleString()} tokens. This estimate is in records.` : `${chosen.length} of ${plural(ordered.length, 'source')} chosen.`)
-            : short > 0 ? `${short.toLocaleString()} short of your target of ${records.toLocaleString()}.${writes ? ' Model-written records can fill some of the gap.' : ''}` : `Enough for your target of ${records.toLocaleString()}.`}</p>
+          <p className="hint" aria-live="polite">{verdict}{short > 0 && writes && ' Model-written records can fill some of the gap.'}</p>
           {check > 0 && <p className="ticket__warn">{plural(check, 'source')} on this train {check === 1 ? 'needs its' : 'need their'} license checked.</p>}
           <div className="field"><label htmlFor="approval-reason">Note for later</label><textarea id="approval-reason" rows={2} placeholder="Why you chose these" value={reason} onChange={e => setReason(e.target.value)} /></div>
           {approve.isError && <Problem title="The train didn’t leave" error={approve.error} />}
-          <Button kind="go" big disabled={busy || nothing} onClick={() => approve.mutate()}>{send}</Button>
+          {!stacked && <Button kind="go" big disabled={busy || nothing} onClick={() => approve.mutate()}>{send}</Button>}
           <Button kind="red" disabled={busy} onClick={() => cancel.mutate('stay')}>{cancel.isPending ? 'Cancelling…' : 'Cancel this run'}</Button>
           <p className="hint">Gathering isn’t priced ahead. Your limits still apply.</p>
         </aside>
       </div>}
     </div>
+    {stacked && reviewing && <SendBar bad={approve.isError} total={approve.isError ? 'The train didn’t leave' : likely.toLocaleString()} note={approve.isError ? (approve.error as Error).message : `records likely. ${verdict}`}>
+      <Button kind="go" disabled={busy || nothing} onClick={() => approve.mutate()}>{send}</Button>
+    </SendBar>}
   </Page>;
 }
 
@@ -173,9 +178,9 @@ function SourceRow({ source: s, on, open, at, lit, rowRef, onHover, onAt, onTake
       onFocus={onAt} onMouseEnter={() => onHover(s.source_id)} onMouseLeave={() => onHover(null)} onClick={e => { onAt(); if (!(e.target as HTMLElement).closest('button')) onOpen(); }}>
       <td><Switch checked={on} onChange={onTake} label={`Take ${name}`} /></td>
       <td><b className="break">{name}</b><small className="break">{originOf(s)}</small>{sourceFlags(s).map(f => <em key={f}>{f}</em>)}</td>
-      <td className="hide-s">{s.license || 'Unknown'}</td>
-      <td className="hide-s">{s.published ? formatDay(s.published) : 'Not given'}</td>
-      <td className="hide-s"><Score value={s.score} label="on topic" /></td>
+      <td>{s.license || 'Unknown'}</td>
+      <td>{s.published ? formatDay(s.published) : 'Not given'}</td>
+      <td><Score value={s.score} label="on topic" /></td>
       <td className="r"><b>{s.estimated_yield.toLocaleString()}</b></td>
       <td className="end"><button type="button" className="twist" aria-expanded={open} aria-label={`Details of ${name}`} onClick={onOpen}><ChevronDown size={20} /></button></td>
     </tr>
@@ -183,7 +188,7 @@ function SourceRow({ source: s, on, open, at, lit, rowRef, onHover, onAt, onTake
       <blockquote>{s.snippet ? `“${s.snippet}”` : 'No sample text was kept for this source.'}</blockquote>
       <Bars rows={([['On topic', s.score], ['Fits your records', s.shape_match], ['Quality', s.quality]] as const).map(([label, v]) => ({ id: label, label, value: v ?? 0, of: 1, shown: formatScore(v) }))} />
       <Facts rows={[
-        ['Found by', s.discovered_via || 'Not recorded'], ['License', s.license || 'Unknown'], !!s.notes && ['Notes', s.notes],
+        ['Found by', s.discovered_via || 'Not recorded'], ['License', s.license || 'Unknown'], ['Published', s.published ? formatDay(s.published) : 'Not given'], !!s.notes && ['Notes', s.notes],
         ['Address', isUrl(s.locator) ? <a key="a" href={s.locator} target="_blank" rel="noreferrer noopener" className="ext break">{s.locator}<ExternalLink size={14} aria-hidden="true" /></a> : <span key="a" className="break">{s.locator}</span>],
       ]} />
     </div></td></tr>}

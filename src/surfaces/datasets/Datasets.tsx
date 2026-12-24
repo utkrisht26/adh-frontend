@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { api, ApiError, type RunListItem } from '../../lib/api';
@@ -6,6 +6,7 @@ import { formatRelative, plural } from '../../lib/format';
 import { attrition } from '../../lib/pipeline';
 import { arrivedLead } from '../../lib/report';
 import { useBuild } from '../../lib/runs';
+import { STACKED, bringUp } from '../../lib/window';
 import { FailedPage, LoadingPage, Page } from '../../app/Page';
 import { crateSize, cratesFor } from '../../scene/crates';
 import { emptyPlatform, goodsStation } from '../../scene/scenes';
@@ -18,6 +19,7 @@ export function Datasets() {
   const runs = useQuery({ queryKey: ['runs'], queryFn: api.listRuns, refetchInterval: 5000 });
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
+  const detail = useRef<HTMLDivElement>(null);
   // A run belongs here once its pages are in. One that gathered nothing never will.
   const eligible = useMemo(() => (runs.data ?? []).filter(r => r.status === 'building' || (r.status === 'succeeded' && !(r.exit_reason === 'no_sources' && r.records == null))).sort((a, b) => b.updated_at.localeCompare(a.updated_at)), [runs.data]);
   // Servers from before record counts were in the list need one look at each report.
@@ -42,12 +44,12 @@ export function Datasets() {
   const more = coming === 1 ? 'one more' : `${coming} more`;
   const lead = !here.length ? `${coming === 1 ? 'One is' : `${coming} are`} on the way.` : `${plural(total, 'record')}${coming ? `, and ${more} on the way` : ''}.`;
 
-  return <Page sky="station" art={goodsStation(cratesFor(total, crate), coming > 0)} title={title} lead={lead}>
+  return <Page art={goodsStation(cratesFor(total, crate), coming > 0)} title={title} lead={lead}>
     {runs.isError && <div className="wrap"><Problem title="Couldn’t refresh your datasets" error={runs.error} retry={() => void runs.refetch()} /></div>}
     <div className="wrap shelf">
       <nav aria-label="Datasets">
         <Find label="Find a dataset" value={search} onChange={setSearch} />
-        {visible.map(r => { const n = recordsOf(r); return <button key={r.run_id} type="button" className="bay" aria-current={selected.run_id === r.run_id} onClick={() => setParams({ run: r.run_id }, { replace: true })}>
+        {visible.map(r => { const n = recordsOf(r); return <button key={r.run_id} type="button" className="bay" aria-current={selected.run_id === r.run_id} onClick={() => { setParams({ run: r.run_id }, { replace: true }); if (window.matchMedia(STACKED).matches) requestAnimationFrame(() => bringUp(detail.current)); }}>
           <b>{r.job_id}</b><strong className="num">{r.status === 'building' ? 'Building' : n == null ? (n === null ? 'Not built' : '…') : n.toLocaleString()}</strong>
           <small>{r.status === 'building' ? 'In the shed now' : n == null ? `${plural(r.metrics?.pages_scraped ?? 0, 'page')} in, ${formatRelative(r.updated_at)}` : n ? `Arrived ${formatRelative(r.updated_at)}` : `Arrived empty, ${formatRelative(r.updated_at)}`}</small>
           {!!n && <Crates n={cratesFor(n, crate)} />}
@@ -55,7 +57,7 @@ export function Datasets() {
         {!visible.length && <p className="hint">No dataset matches.</p>}
         {here.length > 0 && <p className="hint">One crate is {plural(crate, 'record')}.</p>}
       </nav>
-      <Detail key={selected.run_id} run={selected} />
+      <div ref={detail} className="lands"><Detail key={selected.run_id} run={selected} /></div>
     </div>
   </Page>;
 }

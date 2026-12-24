@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react';
 import { cratesFor, wagonCrate, type Wagon } from './crates';
-import { NARROW, loco, longWagon, wheel, type Light } from './kit';
+import { loco, longWagon, wagon as plainWagon, wheel, type Light } from './kit';
 import { CARGO_GLYPH, laneArt, rollingBackdrop, sidingsArt, yardArt, type Scene } from './scenes';
 import { useSize } from './useSize';
 
@@ -9,32 +9,40 @@ const Drawn = memo(function Drawn({ svg, className }: { svg: string; className?:
   return <g className={className} dangerouslySetInnerHTML={{ __html: svg }} />;
 });
 
+/** Where the words above a drawing end, or 0 when they stand beside it. The stylesheet leaves `--room` for the drawing. */
+function wordsEnd(box: Element | null, H: number) {
+  const room = box ? parseFloat(getComputedStyle(box).getPropertyValue('--room')) : 0;
+  return room ? Math.round(H - room) : 0;
+}
+
 /** Fills its box with a scene, redrawn whenever the box changes size. */
 export function Art({ scene }: { scene: Scene }) {
   const [box, { W, H }] = useSize<HTMLDivElement>();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the scene
-  const svg = useMemo(() => (W && H ? scene.draw(W, H) : ''), [scene.key, W, H]);
+  const svg = useMemo(() => (W && H ? scene.draw(W, H, wordsEnd(box.current, H)) : ''), [scene.key, W, H]);
   return <div className="hero__art" ref={box} aria-hidden="true">{svg && <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}><Drawn svg={svg} /></svg>}</div>;
 }
 
 
-/** Where the engine, the signal and each wagon stand, for `n` wagons in a window `W` wide. */
+/** Where the engine, the signal and each wagon stand, for `n` wagons in a window `W` wide. Wagons carry names only while there is room to read them. */
 function layout(W: number, n: number) {
-  const small = W <= NARROW;
-  const inner = small ? W - 32 : Math.min(W - 80, 1360);
-  const right = (W + inner) / 2;
-  const u = small ? 0.85 : 1.4; const engine = 92 * u; const gap = small ? 34 : 54;
-  const room = (inner - gap - engine) / Math.max(n, 6);
-  const width = Math.max(26, small ? Math.min(90, room - 5) : n < 5 ? Math.min(214, room + 30) : Math.min(172, room - 9));
-  return { u, width, step: width + (small ? 5 : 9), engineAt: right - gap - engine, signalAt: right - (small ? 14 : 22), signalSize: small ? 0.8 : 1.15 };
+  const inner = Math.min(W - (W < 640 ? 32 : W < 900 ? 48 : W < 1200 ? 64 : 80), 1360);
+  const left = (W - inner) / 2; const right = left + inner; const seats = Math.max(n, 6);
+  const room = (inner - 54 - 92 * 1.4) / seats;
+  const long = n < 5 ? Math.min(214, room + 30) : Math.min(172, room - 9);
+  if (long >= 104) return { named: true, u: 1.4, width: long, step: long + 9, left, engineAt: right - 54 - 92 * 1.4, signalAt: right - 22, signalSize: 1.15, drop: 104 };
+  const u = W < 640 ? 1 : 1.25; const gap = 30 * u; const engine = 90 * u;
+  const width = Math.max(26, Math.min(74 * u, (inner - gap - engine) / seats - 5 * u));
+  return { named: false, u, width, step: width + 5 * u, left, engineAt: right - gap - engine + 4, signalAt: right - 10 * u, signalSize: 0.92 * u, drop: 84 };
 }
 
-function Car({ wagon, x, y, dy = 0, w, size, off, lit, onHover }: { wagon: Wagon; x: number; y: number; dy?: number; w: number; size: number; off?: boolean; lit?: boolean; onHover?: (id: string | null) => void }) {
-  const max = Math.floor((w - 12) / 7);
+function Car({ wagon, x, y, dy = 0, q, size, off, lit, onHover }: { wagon: Wagon; x: number; y: number; dy?: number; q: ReturnType<typeof layout>; size: number; off?: boolean; lit?: boolean; onHover?: (id: string | null) => void }) {
+  const max = Math.floor((q.width - 12) / 7);
   const name = wagon.name.length > max ? `${wagon.name.slice(0, max - 1).trim()}…` : wagon.name;
+  const load = cratesFor(wagon.records, size);
   return <g className={`wagon${off ? ' wagon--off' : ''}${lit ? ' wagon--lit' : ''}`} style={{ transform: `translate(${x}px, ${dy}px)` }} onMouseEnter={onHover && (() => onHover(wagon.id))} onMouseLeave={onHover && (() => onHover(null))}>
-    <Drawn svg={longWagon(y, w, cratesFor(wagon.records, size))} />
-    {w >= 90 && <text x={w / 2} y={y - 25} textAnchor="middle" className="wagon__name">{name}</text>}
+    <Drawn svg={q.named ? longWagon(y, q.width, load) : plainWagon(0, y, q.width, load, q.u)} />
+    {q.named && <text x={q.width / 2} y={y - 25} textAnchor="middle" className="wagon__name">{name}</text>}
   </g>;
 }
 
@@ -42,19 +50,19 @@ function Car({ wagon, x, y, dy = 0, w, size, off, lit, onHover }: { wagon: Wagon
 export function Yard({ wagons, taken, hover, onHover, light, leaving }: { wagons: Wagon[]; taken: Set<string>; hover: string | null; onHover: (id: string | null) => void; light: Light; leaving: boolean }) {
   const [box, { W, H }] = useSize<HTMLDivElement>();
   const q = layout(W, wagons.length);
-  const y = H - 138; const drop = 104; const joins = q.engineAt - q.step * 0.45;
+  const drop = q.drop; const y = H - drop - 34; const joins = q.engineAt - q.step * 0.45;
   const size = wagonCrate(wagons);
-  const inset = W <= NARROW ? 16 : (W - Math.min(W - 80, 1360)) / 2;
+  const top = wordsEnd(box.current, H);
   let on = 0; let off = 0;
   const cars = [...wagons].reverse().map(wagon => {
     const stays = taken.has(wagon.id);
     const x = stays ? q.engineAt - ++on * q.step : q.engineAt - q.step * 0.62 - ++off * q.step;
-    return <Car key={wagon.id} wagon={wagon} x={x} y={y} dy={stays ? 0 : drop} w={q.width} size={size} off={!stays} lit={hover === wagon.id} onHover={onHover} />;
+    return <Car key={wagon.id} wagon={wagon} x={x} y={y} dy={stays ? 0 : drop} q={q} size={size} off={!stays} lit={hover === wagon.id} onHover={onHover} />;
   });
-  const svg = useMemo(() => (W && H ? yardArt(W, H, y, y + drop, joins, q.signalAt, light, q.signalSize) : ''), [W, H, y, joins, q.signalAt, light, q.signalSize]);
+  const svg = useMemo(() => (W && H ? yardArt(W, H, top, y, y + drop, joins, q.signalAt, light, q.signalSize) : ''), [W, H, top, y, drop, joins, q.signalAt, light, q.signalSize]);
   return <div className="hero__art" ref={box} aria-hidden="true">{svg && <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className={leaving ? 'leaving' : undefined}>
     <Drawn svg={svg} />
-    <text x={inset} y={y + drop + 27} className="siding-note">Siding: the sources you leave out wait here</text>
+    <text x={q.left} y={y + drop + 27} className="siding-note">Siding: the sources you leave out wait here</text>
     <g className="train"><Drawn svg={loco(q.engineAt, y, q.u)} />{cars}</g>
   </svg>}</div>;
 }
@@ -64,10 +72,10 @@ export function Rolling({ wagons }: { wagons: Wagon[] }) {
   const [box, { W, H }] = useSize<HTMLDivElement>();
   const y = H - 26; const q = layout(W, wagons.length);
   const size = wagonCrate(wagons);
-  const back = useMemo(() => (W && H ? rollingBackdrop(W, H, y) : ''), [W, H, y]);
+  const back = useMemo(() => (W && H ? rollingBackdrop(W, H, wordsEnd(box.current, H), y) : ''), [W, H, y, box]);
   return <div className="hero__art" ref={box} aria-hidden="true">{back && <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
     <Drawn svg={back} />
-    <g className="rolling"><Drawn svg={loco(q.engineAt, y, q.u)} />{[...wagons].reverse().map((wagon, i) => <Car key={wagon.id} wagon={wagon} x={q.engineAt - (i + 1) * q.step} y={y} w={q.width} size={size} />)}</g>
+    <g className="rolling"><Drawn svg={loco(q.engineAt, y, q.u)} />{[...wagons].reverse().map((wagon, i) => <Car key={wagon.id} wagon={wagon} x={q.engineAt - (i + 1) * q.step} y={y} q={q} size={size} />)}</g>
   </svg>}</div>;
 }
 

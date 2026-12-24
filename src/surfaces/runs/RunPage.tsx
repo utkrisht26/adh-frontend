@@ -11,7 +11,7 @@ import { useNow } from '../../lib/events';
 import { FailedPage, LoadingPage, Page, type Crumb } from '../../app/Page';
 import { Rolling } from '../../scene/Art';
 import { cratesFor, type Wagon } from '../../scene/crates';
-import { arrived, blockedLine, building, emptyWagons, parked, quietLine, ready, report, searching, snowedIn, type Scene } from '../../scene/scenes';
+import { ROLLING_ROOM, arrived, blockedLine, building, emptyWagons, parked, quietLine, ready, report, searching, snowedIn, type Room, type Scene } from '../../scene/scenes';
 import { StageLine } from '../../components/line';
 import { Button, Empty, LinkButton, Loading, Note, Problem } from '../../components/ui';
 import { ApprovalGate } from './ApprovalGate';
@@ -39,7 +39,7 @@ export function RunPage() {
   return <RunView key={query.data.run_id} run={leaving?.run_id === query.data.run_id ? leaving : query.data} refetch={() => { setLeaving(null); void query.refetch(); }} onLeaving={() => setLeaving(query.data)} refreshError={query.isError ? query.error : null} />;
 }
 
-interface Hero { art: Scene | ReactNode; height: number; title: string; lead: ReactNode; actions?: ReactNode; under?: ReactNode }
+interface Hero { art: Scene | ReactNode; room?: Room; height: number; title: string; lead: ReactNode; actions?: ReactNode; under?: ReactNode }
 
 function RunView({ run, refetch, onLeaving, refreshError }: { run: RunOut; refetch: () => void; onLeaving: () => void; refreshError: unknown }) {
   const navigate = useNavigate();
@@ -104,7 +104,7 @@ function RunView({ run, refetch, onLeaving, refreshError }: { run: RunOut; refet
       actions: <CancelRun cancel={cancel} />,
     };
     if (run.status === 'acquiring') return {
-      art: <Rolling wagons={wagonsOf(run, sent)} />, height: 390, title: `${pages} gathered so far`,
+      art: <Rolling wagons={wagonsOf(run, sent)} />, room: ROLLING_ROOM, height: 390, title: `${pages} gathered so far`,
       lead: `It is fetching ${sent?.length ? `the ${plural(sent.length, 'source')} you sent` : 'the sources on this train'}. Then it waits for you to build.`,
       actions: <CancelRun cancel={cancel} />,
     };

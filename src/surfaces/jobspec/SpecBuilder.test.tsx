@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { EditRestart, NewRun } from '../runs/NewRun';
 import { flattenSchema, sectionsOf } from './fields';
 import { schemaValidator, type SchemaNode } from './schema';
-import { mockFetch, renderAt } from '../../test/utils';
+import { mockFetch, renderAt, windowWidth } from '../../test/utils';
 import contract from '../../../mock/spec-schema.json';
 
 beforeEach(() => localStorage.clear());
@@ -28,6 +28,18 @@ describe('the plan form', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check the plan' }));
     expect(await screen.findByText('The plan checks out')).toBeInTheDocument();
     expect(calls.find(c => c.url.endsWith('/specs/validate'))?.body).toMatchObject({ spec: { name: 'x', target_size: { records: 100 } } });
+    await userEvent.click(screen.getByRole('button', { name: 'Start looking for sources' }));
+    expect(await screen.findByText('elsewhere')).toBeInTheDocument();
+    expect(calls.some(c => c.method === 'POST' && c.url === '/api/runs')).toBe(true);
+  });
+  it('can be checked and started from the bar at the bottom of a small window', async () => {
+    windowWidth(820);
+    const calls = mockFetch();
+    plan();
+    await userEvent.type(await screen.findByLabelText('Job name'), 'x');
+    expect(screen.getByText('Not checked yet')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Check the plan' }));
+    expect(await screen.findByText('Checks out')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Start looking for sources' }));
     expect(await screen.findByText('elsewhere')).toBeInTheDocument();
     expect(calls.some(c => c.method === 'POST' && c.url === '/api/runs')).toBe(true);

@@ -34,7 +34,7 @@ src/
   scene/                 the drawings: parts (kit.ts), whole scenes (scenes.ts), and React around them (Art.tsx)
   lib/                   API client and generated types, pipeline and format helpers
   surfaces/              one folder per area: runs, datasets, crawl, jobspec, settings
-  styles/                tokens, base, ui, site (header, scenes, map), pages
+  styles/                tokens, base, ui, site (header, scenes, map), pages, windows (every smaller window)
   assets/fonts/          Barlow, served by the app itself (SIL Open Font License)
 mock/                    demo API used by dev:mock and the tests
 ```

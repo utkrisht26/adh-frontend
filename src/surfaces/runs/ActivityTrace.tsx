@@ -92,7 +92,7 @@ export function RecentActivity({ runId, status, since, limit = 7 }: { runId: str
     {error != null && <Problem title="Couldn’t load the activity" error={error} retry={retry} />}
     {loading ? <Loading rows={3} /> : !recent.length ? <p className="dim">{live ? 'Waiting for the first step.' : 'Nothing was recorded.'}</p>
       : <div className="scroll-x"><table className="table log">
-        <thead><tr><th scope="col">Into the run</th><th scope="col">What</th><th scope="col">Detail</th></tr></thead>
+        <thead><tr><th scope="col"><span className="not-phone">Into the run</span><span className="only-phone">Time</span></th><th scope="col">What</th><th scope="col">Detail</th></tr></thead>
         <tbody>{recent.map(l => <tr key={l.key}><td className="dim num">{into(l.timestamp)}</td><td><b>{l.label}</b></td><td className="break">{[gist(l), lineMeta(l)].filter(Boolean).join(', ')}</td></tr>)}</tbody>
       </table></div>}
   </section>;

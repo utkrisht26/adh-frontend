@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RunPage } from './RunPage';
-import { mockFetch, renderAt } from '../../test/utils';
+import { mockFetch, renderAt, windowWidth } from '../../test/utils';
 import { plan, runs, spec } from '../../../mock/fixtures';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -18,6 +18,25 @@ describe('approval gate', () => {
     await userEvent.click(go);
     const approve = calls.find(c => c.url.endsWith('/approve'));
     expect(approve?.body).toEqual({ approved_source_ids: ['s1', 's2', 's4', 's5'], approve_synthesis: true, reason: 'licenses checked' });
+  });
+  it('keeps the total and one send button at the bottom of a small window', async () => {
+    windowWidth(390);
+    const calls = mockFetch();
+    renderAt('/runs/run_8f3a2c', '/runs/:runId', <RunPage />);
+    const go = await screen.findByRole('button', { name: 'Send the train with 6 sources' });
+    expect(go.closest('.send-bar')).toHaveTextContent('3,360records likely.');
+    await userEvent.click(screen.getByRole('switch', { name: /Take python\/cpython/ }));
+    expect(go.closest('.send-bar')).toHaveTextContent('1,560records likely.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send the train with 5 sources' }));
+    expect(calls.find(c => c.url.endsWith('/approve'))?.body).toMatchObject({ approved_source_ids: ['s1', 's2', 's4', 's5', 's6'] });
+  });
+  it('says in that bar when the train didn’t leave', async () => {
+    windowWidth(390);
+    mockFetch((_m, url) => (url.endsWith('/approve') ? [409, { detail: 'This run was cancelled' }] : null));
+    renderAt('/runs/run_8f3a2c', '/runs/:runId', <RunPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Send the train with 6 sources' }));
+    const bar = screen.getByRole('button', { name: 'Send the train with 6 sources' }).closest('.send-bar');
+    await vi.waitFor(() => expect(bar).toHaveTextContent('The train didn’t leaveThis run was cancelled'));
   });
   it('supports keyboard review', async () => {
     mockFetch();

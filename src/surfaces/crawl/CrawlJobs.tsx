@@ -49,7 +49,7 @@ export function CrawlJobs() {
         <div className="bar"><h2 id="crawls">Single-site crawls</h2>
           <Segmented<Filter> label="Show" value={states.includes(filter as Status) ? filter : 'all'} onChange={setFilter} items={[{ value: 'all', label: 'All' }, ...states.map(s => ({ value: s as Filter, label: WORDS[s].plural }))]} />
           <span className="gap" /><IconButton label="Refresh crawls" onClick={() => void q.refetch()} disabled={q.isFetching}><RotateCw size={18} className={q.isFetching ? 'spin' : ''} /></IconButton></div>
-        {!shown.length ? <p className="depart__none">No crawl is in this state.</p> : <div className="scroll-x"><table className="table board">
+        {!shown.length ? <p className="depart__none">No crawl is in this state.</p> : <div className="scroll-x"><table className="table board crawls">
           <thead><tr><th scope="col">Site</th><th scope="col">First page</th><th scope="col">State</th><th scope="col" className="r">Kept</th><th scope="col" className="r">Opened</th><th scope="col">Time</th><th scope="col">Started</th><th scope="col"><span className="sr-only">Open</span></th></tr></thead>
           <tbody>{shown.map(j => <Row key={j.job_id} job={j} />)}</tbody>
         </table></div>}
@@ -68,7 +68,7 @@ function Row({ job: j }: { job: JobSummaryOut }) {
   const to = `/crawl/${j.job_id}`;
   const why = j.status === 'failed' ? (j.error ? readableError(j.error) : '') : j.warning ? 'Finished with a problem' : j.saturated ? 'Nothing new came up' : '';
   return <tr onClick={e => { if (!(e.target as HTMLElement).closest('a,button')) navigate(to); }}>
-    <td><Link to={to} title={`${j.url}\nCrawl ${j.job_id}`}>{site}</Link></td>
+    <td><Link to={to} title={`${j.url}\nCrawl ${j.job_id}`}>{site}</Link><small className="only-stacked break">{path || 'The home page'}</small></td>
     <td className="break">{path || 'The home page'}</td>
     <td><Flap word={word} tone={tone} />{why && <small title={j.warning ?? j.error ?? undefined}>{why}</small>}</td>
     <td className="r"><b>{j.n_pages.toLocaleString()}</b></td>

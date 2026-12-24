@@ -29,7 +29,7 @@ const Items = ({ losses, crate, at }: { losses: Loss[]; crate: number; at?: bool
 /** The words under the picture of a finished run: each siding, then the platform. */
 export function LossesUnderHero({ a }: { a: Attrition }) {
   const crate = reportCrate(a);
-  return <section className="losses losses--hero" aria-label="Where the records went">
+  return <section className="losses losses--hero" aria-label="Where the records went" style={{ '--n': lossesOf(a).length } as CSSProperties}>
     <Items losses={lossesOf(a)} crate={crate} at />
     <p><b>{formatNumber(a.shipped)}</b><span>on the platform</span><small>One crate is {plural(crate, 'record')}</small></p>
   </section>;

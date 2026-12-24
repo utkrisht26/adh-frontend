@@ -32,6 +32,11 @@ export function Problem({ title, error, retry }: { title: string; error: unknown
   return <Note tone="bad" title={title} action={retry && <Button onClick={retry}>Try again</Button>}><p className="break">{error instanceof Error ? error.message : 'Try again.'}</p></Note>;
 }
 
+/** On a small window the page's main action stays at the bottom, with the one line that decides it. */
+export function SendBar({ total, note, bad, children }: { total: React.ReactNode; note?: React.ReactNode; bad?: boolean; children: React.ReactNode }) {
+  return <div className="send-bar"><p role={bad ? 'alert' : undefined}><b className={bad ? 'is-bad' : undefined}>{total}</b>{note && <span className="break">{note}</span>}</p>{children}</div>;
+}
+
 /** A command to run on the server, with a copy button. */
 export function Command({ children }: { children: string }) {
   const [copied, copy] = useCopy();

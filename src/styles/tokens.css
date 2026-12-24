@@ -43,5 +43,3 @@
   --good: #123F30; --on-good: #C6F5DD;
   --board: #0B1429;
 }
-@media (max-width: 1100px) { :root { --side: 28px; } }
-@media (max-width: 700px) { :root { --side: 16px; } }

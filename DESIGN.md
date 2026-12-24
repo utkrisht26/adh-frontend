@@ -49,7 +49,26 @@ Light has snow in moonlight, dark has it in shadow. All text keeps a contrast of
 
 **Barlow** (500 to 800) for everything, served by the app. A monospace font only for code, JSON,
 YAML and commands. Numbers that line up use tabular figures. Sentence case, no all-caps labels.
-Nothing people need to read is smaller than 14 px.
+Nothing people need to read is smaller than 14 px, and inputs are 16 px on a phone, so it doesn't zoom in.
+
+## Window sizes
+
+One set of components serves every window. `src/styles/windows.css` holds every change, in steps:
+
+| Window | What changes |
+|---|---|
+| 1200 px and up | The full layout, at most 1440 px of content. The words sit on the sky beside the drawing |
+| 1199 and down | The drawing moves under the words. The plan's parts become a row on top, a crawl goes from three columns to two, a report's sidings become columns of numbers |
+| 899 and down | One column. Each run's name sits above its own track, tables drop what a row can do without, controls are about 44 px high. Approving and planning keep the total and the main button in a bar at the bottom |
+| 759 and down | The main links get a row of their own. The run's buttons move above its tabs |
+| 599 and down | Finished runs become small blocks, forms one column. Approving shows the switch, the source and its records; the rest is in the details |
+| 389, 349 and down | Tighter header, then only the plus on New run |
+
+- A scene is redrawn for the width it gets. Its `room` is the height it needs under the words, for a phone, from 700 px and
+  from 900 px. The stylesheet turns that into `--room`, and `Art.tsx` reads it back, so the two never disagree.
+- Wagons carry names while each is at least 104 px wide. The table names every source at any size.
+- Tabs, segments and wide tables scroll inside themselves. The page never scrolls sideways.
+- The bar and "go to what opened" also need the script: `lib/window.ts` holds the same numbers.
 
 ## Words
 

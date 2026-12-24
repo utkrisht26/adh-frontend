@@ -21,10 +21,10 @@ export function SourcePlan({ run, sent, brief }: { run: RunOut; sent?: string[];
   if (!brief) head.push(<th scope="col" key="l">License</th>, <th scope="col" key="r">On topic</th>, <th scope="col" key="q">Quality</th>);
   return <section>
     <div className="head"><h2>{sent ? `${plural(all.length, 'source')} on this train` : `${plural(all.length, 'source')} found`}</h2><p className="hint">One crate is {plural(crate, 'record')}.</p></div>
-    <div className="scroll-x"><table className="table">
+    <div className="scroll-x"><table className={`table srcs${brief ? '' : ' srcs--full'}`}>
       <thead><tr>{head}<th scope="col" className="r">Records it could give</th><th><span className="sr-only">In crates</span></th></tr></thead>
       <tbody>{all.map(({ s, topic }) => <tr key={s.source_id}>
-        <td><b className="break" title={s.locator}>{sourceName(s)}</b>{sourceFlags(s).map(f => <em key={f}>{f}</em>)}</td>
+        <td><b className="break" title={s.locator}>{sourceName(s)}</b>{!brief && <small className="only-phone">{s.license || 'License unknown'}, {formatScore(s.score)} on topic</small>}{sourceFlags(s).map(f => <em key={f}>{f}</em>)}</td>
         <td>{originOf(s)}</td>
         <td>{topic}</td>
         {!brief && <><td>{s.license || 'Unknown'}</td><td><Score value={s.score} label="on topic" /></td><td><Score value={s.quality} label="quality" /></td></>}

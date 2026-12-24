@@ -5,10 +5,11 @@ import { api } from '../../lib/api';
 import type { JobSpec, JobSpecSaved, SpecBuilderSchema, SpecIssue, SpecValidationResult } from '../../lib/api';
 import { formatCompact, formatDollars, formatDuration, plural } from '../../lib/format';
 import { limitHit } from '../../lib/outcome';
+import { STACKED, bringUp, still, useWindow } from '../../lib/window';
 import { FailedPage, LoadingPage, Page, type Crumb } from '../../app/Page';
 import { KindWagon } from '../../scene/Art';
 import { depot } from '../../scene/scenes';
-import { Button, Note, Segmented } from '../../components/ui';
+import { Button, Note, Segmented, SendBar } from '../../components/ui';
 import { SpecField } from './SpecField';
 import { CHOICES, MEDIA_ONLY, labelFor, sectionsOf, type FieldDef } from './fields';
 import { NEEDED, changeAt, fieldId, isBlank, schemaValidator, valueAt } from './schema';
@@ -62,6 +63,8 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
   const generation = useRef(0);
   const typedYaml = useRef(false);
   const messages = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const stacked = useWindow(STACKED);
   const navigate = useNavigate();
   const queries = useQueryClient();
   const validateClient = useMemo(() => schemaValidator(contract.json_schema), [contract.json_schema]);
@@ -81,6 +84,12 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, [mode, sections.length]);
+
+  // On a smaller window that list is a row which scrolls sideways, so the marked part is kept in view.
+  useEffect(() => {
+    const row = list.current; const button = row?.children[here] as HTMLElement | undefined;
+    if (row && button && row.scrollWidth > row.clientWidth) row.scrollTo?.({ left: button.offsetLeft - 16, behavior: still() ? 'auto' : 'smooth' });
+  }, [here]);
 
   function resetValidation() {
     generation.current += 1;
@@ -114,8 +123,8 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
       if (control instanceof HTMLElement) control.focus({ preventScroll: true });
     });
   }
-  const goTo = (i: number) => { setMode('form'); requestAnimationFrame(() => document.getElementById(`sec-${i}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })); };
-  const showMessages = () => requestAnimationFrame(() => messages.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }));
+  const goTo = (i: number) => { setMode('form'); requestAnimationFrame(() => bringUp(document.getElementById(`sec-${i}`))); };
+  const showMessages = () => requestAnimationFrame(() => messages.current?.scrollIntoView?.({ behavior: still() ? 'auto' : 'smooth', block: 'center' }));
 
   /** An empty setting only needs saying so, whatever the check calls it. */
   const plain = (list: SpecIssue[]) => list.map(e => ((e.path ?? []).length && isBlank(valueAt(draft, e.path!)) ? { ...e, message: NEEDED } : e));
@@ -232,11 +241,13 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
   const overrides = Object.entries(contract.model_overrides).filter(([, v]) => v.length);
   const kindIssues = issues.filter(e => (e.path ?? [])[0] === 'modality');
 
-  return <Page art={depot(String(draft.modality ?? ''))} height={270} crumbs={crumbsOf(sourceRunId, old.data?.job_id ?? initialSpec?.name)}
+  const next = busy ? 'Checking…' : !result?.valid ? 'Check the plan' : sourceRunId ? 'Start the new run' : 'Start looking for sources';
+
+  return <Page art={depot(String(draft.modality ?? ''))} height={270} className="has-send" crumbs={crumbsOf(sourceRunId, old.data?.job_id ?? initialSpec?.name)}
     title={sourceRunId ? 'Send it out again' : 'Plan a new train'}
     lead={sourceRunId ? 'This makes a new run. The old one stays as it was.' : discovery.approval_gate === false ? 'It looks for sources first, then goes on by itself.' : 'It looks for sources first, then stops for you.'}>
-    <form className="wrap plan" noValidate onSubmit={e => { e.preventDefault(); if (mode === 'form') void check(result?.valid ? 'start' : 'validate'); }}>
-      <nav className="secs" aria-label="Parts of the plan">{parts.map((t, i) => {
+    <form id="plan" className="wrap plan" noValidate onSubmit={e => { e.preventDefault(); if (mode === 'form') void check(result?.valid ? 'start' : 'validate'); }}>
+      <nav className="secs" aria-label="Parts of the plan" ref={list}>{parts.map((t, i) => {
         const n = issues.filter(e => partOf(e) === i).length;
         return <button key={t} type="button" className={[mode === 'form' && here === i && 'is-here', n > 0 && 'is-bad'].filter(Boolean).join(' ') || undefined} onClick={() => goTo(i)}><i aria-hidden="true" /><b>{t}</b><small>{n ? `${n} to fix` : sums[i]}</small></button>;
       })}</nav>
@@ -282,10 +293,13 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
       <aside className="ticket" aria-label="Its route">
         <h2>Its route</h2>
         <ol className="route">{route.map(([stage, text]) => <li key={stage} className={stage === 'Approve' && discovery.approval_gate !== false ? 'route__stop' : undefined}><i aria-hidden="true" /><b>{stage}</b><small className="break">{text}</small></li>)}</ol>
-        <Button type="submit" kind="go" big disabled={busy || mode === 'yaml'}>{busy ? 'Checking…' : !result?.valid ? 'Check the plan' : sourceRunId ? 'Start the new run' : 'Start looking for sources'}</Button>
+        {!stacked && <Button type="submit" kind="go" big disabled={busy || mode === 'yaml'}>{next}</Button>}
         <div className="two"><Button disabled={busy} onClick={saveDraft}>Save a draft</Button><Button disabled={busy || mode === 'yaml'} onClick={() => void check('export')}>Download YAML</Button></div>
         <p className="hint">{mode === 'yaml' ? 'Use the YAML first, then check the plan.' : caps.length ? `It stops at ${caps.length > 1 ? `${caps.slice(0, -1).join(', ')} or ${caps[caps.length - 1]}, whichever comes first` : caps[0]}.` : 'It has no limits, so it runs until it is done.'}</p>
       </aside>
     </form>
+    {stacked && <SendBar bad={issues.length > 0} total={mode === 'yaml' ? 'Use the YAML first' : issues.length ? `${issues.length} to fix` : result?.valid ? 'Checks out' : 'Not checked yet'}>
+      <Button type="submit" form="plan" kind="go" disabled={busy || mode === 'yaml'}>{next}</Button>
+    </SendBar>}
   </Page>;
 }
