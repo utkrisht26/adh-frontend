@@ -1,172 +1,89 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
-import { AlertTriangle, RefreshCw, X } from 'lucide-react';
-import { statusLabel, statusTone } from '../lib/pipeline';
+import { Check, CircleAlert, Search, X } from 'lucide-react';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
-type Size = 'm' | 's' | 'l';
+/** go: the one main action. sky: a quiet button on the night sky. red: stops something. */
+type Kind = 'go' | 'quiet' | 'sky' | 'red';
+interface Look { kind?: Kind; big?: boolean }
+const btn = ({ kind = 'quiet', big }: Look, extra = '') => ['btn', kind !== 'quiet' && `btn--${kind}`, big && 'btn--big', extra].filter(Boolean).join(' ');
 
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> { variant?: Variant; size?: Size; icon?: boolean }
-export function Button({ variant = 'secondary', size = 'm', icon, className = '', type = 'button', ...props }: ButtonProps) {
-  return <button type={type} className={`btn btn--${variant} btn--${size}${icon ? ' btn--icon' : ''} ${className}`.trim()} {...props} />;
+export function Button({ kind, big, className, type = 'button', ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & Look) {
+  return <button type={type} className={btn({ kind, big }, className)} {...props} />;
+}
+export function LinkButton({ kind, big, className, ...props }: LinkProps & Look) {
+  return <Link className={btn({ kind, big }, className)} {...props} />;
+}
+export function IconButton({ label, className = '', type = 'button', ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return <button type={type} className={`icon-btn ${className}`.trim()} aria-label={label} title={label} {...props} />;
 }
 
-export function LinkButton({ variant = 'secondary', size = 'm', className = '', ...props }: LinkProps & { variant?: Variant; size?: Size }) {
-  return <Link className={`btn btn--${variant} btn--${size} ${className}`.trim()} {...props} />;
-}
-
-export function StatusBadge({ status, label }: { status: string; label?: string }) {
-  const tone = statusTone(status);
-  return <span className={`badge badge--${tone}`}><span className="badge__dot" aria-hidden="true" />{label ?? statusLabel(status)}</span>;
-}
-
-export function PageHeader({ title, back, meta, actions, visual, children }: { title: React.ReactNode; back?: { to: string; label: string }; meta?: React.ReactNode; actions?: React.ReactNode; visual?: React.ReactNode; children?: React.ReactNode }) {
-  return <header className="page-head">
-    <div className="page-head__titles">
-      {back && <Link className="page-head__back" to={back.to}>{back.label}</Link>}
-      <h1 className="page-head__title">{title}</h1>
-      {meta && <div className="page-head__meta">{meta}</div>}
-    </div>
-    {(visual || actions) && <div className="page-head__side">{visual}{actions && <div className="page-head__actions">{actions}</div>}</div>}
-    {children}
-  </header>;
-}
-
-export function Section({ title, aside, children, className = '', flush, id, label }: { title?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode; className?: string; flush?: boolean; id?: string; label?: string }) {
-  return <section className={`card ${className}`.trim()} id={id} aria-label={label}>
-    {(title || aside) && <div className="card__head">{title && <h2 className="card__title">{title}</h2>}{aside && <div className="card__aside">{aside}</div>}</div>}
-    <div className={flush ? 'card__body card__body--flush' : 'card__body'}>{children}</div>
-  </section>;
-}
-
-export function Stat({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'human' | 'bad' | 'ok' }) {
-  return <div className={`stat${tone ? ` stat--${tone}` : ''}`}><dt className="stat__label">{label}</dt><dd className="stat__value num">{value}</dd>{hint && <dd className="stat__hint">{hint}</dd>}</div>;
-}
-
-/** A number that glides to its new value. Screen readers get the final value only. */
-export function CountUp({ value, format = n => Math.round(n).toLocaleString(), fromZero }: { value: number | null | undefined; format?: (n: number) => string; fromZero?: boolean }) {
-  const [shown, setShown] = useState(() => (fromZero ? 0 : value ?? 0));
-  const current = useRef(shown);
-  useEffect(() => {
-    if (value == null) return;
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const start = current.current;
-    if (reduce || start === value || typeof requestAnimationFrame === 'undefined') { current.current = value; setShown(value); return; }
-    let frame = 0;
-    const t0 = performance.now();
-    const tick = (t: number) => {
-      const p = Math.min(1, (t - t0) / 1100);
-      const v = start + (value - start) * (1 - Math.pow(1 - p, 4));
-      current.current = v; setShown(v);
-      if (p < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
-  if (value == null) return <>—</>;
-  return <><span aria-hidden="true">{format(shown)}</span><span className="sr-only">{format(value)}</span></>;
-}
-
-export function Meter({ value, label, max = 1 }: { value: number | null | undefined; label?: string; max?: number }) {
-  const ratio = value == null ? 0 : Math.max(0, Math.min(1, value / max));
-  return <span className={`meter${ratio < 0.4 ? ' meter--low' : ''}`} title={label}>
-    {label && <span className="meter__label" aria-hidden="true">{label}</span>}
-    <span className="meter__track" aria-hidden="true"><span className="meter__fill" style={{ width: `${ratio * 100}%` }} /></span>
-    <span className="meter__value num">{value == null ? '—' : value.toFixed(2).replace(/^0/, '')}</span>
-    {label && <span className="sr-only">{label}</span>}
-  </span>;
-}
-
-/** A budget ceiling drawn as a small vial: teal while there is room, ochre near the top, rose when over. */
-/** A value against its ceiling, drawn as a filling vial. Without a ceiling it shows the value alone. */
-export function VialGauge({ label, value, limit, format = v => v.toLocaleString(), unknown, note }: { label: string; value: number; limit?: number | null; format?: (v: number) => string; unknown?: boolean; note?: React.ReactNode }) {
-  const capped = limit != null;
-  const ratio = capped && limit > 0 ? value / limit : 0;
-  const level = unknown ? 'unknown' : !capped ? 'free' : ratio >= 1 ? 'over' : ratio >= 0.8 ? 'near' : 'ok';
-  return <div className={`vgauge vgauge--${level}`}>
-    <span className="vgauge__tube" {...(capped ? { role: 'meter', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': limit, 'aria-valuenow': unknown ? undefined : value } : { 'aria-hidden': true })}>
-      <span className="vgauge__fill" style={{ height: `${unknown || !capped ? 0 : Math.min(100, ratio * 100)}%` }} />
-    </span>
-    <span className="vgauge__text">
-      <span className="vgauge__label">{label}</span>
-      <span className="vgauge__value num"><strong>{unknown ? 'unknown' : format(value)}</strong> <span className="faint">{capped ? `of ${format(limit)}` : 'no limit set'}</span></span>
-      {note && <span className="vgauge__note">{note}</span>}
-    </span>
-  </div>;
-}
-
-export function Callout({ tone = 'bad', title, children, action, onDismiss }: { tone?: 'bad' | 'human' | 'ok' | 'info'; title: React.ReactNode; children?: React.ReactNode; action?: React.ReactNode; onDismiss?: () => void }) {
-  return <div className={`callout callout--${tone}`} role={tone === 'bad' ? 'alert' : 'status'}>
-    {tone === 'bad' ? <AlertTriangle size={16} aria-hidden="true" className="callout__icon" /> : <span className="callout__dot" aria-hidden="true" />}
-    <div className="callout__body"><p className="callout__title">{title}</p>{children && <div className="callout__text">{children}</div>}</div>
+type Tone = 'warn' | 'bad' | 'good';
+export function Note({ tone = 'warn', title, children, action, onDismiss }: { tone?: Tone; title: React.ReactNode; children?: React.ReactNode; action?: React.ReactNode; onDismiss?: () => void }) {
+  return <div className={`note${tone === 'warn' ? '' : ` note--${tone}`}`} role={tone === 'bad' ? 'alert' : 'status'}>
+    {tone === 'good' ? <Check size={20} aria-hidden="true" /> : <CircleAlert size={20} aria-hidden="true" />}
+    <div className="note__body"><b>{title}</b>{children}</div>
     {action}
-    {onDismiss && <Button variant="ghost" size="s" icon onClick={onDismiss} aria-label="Dismiss"><X size={14} /></Button>}
+    {onDismiss && <button type="button" className="note__close" onClick={onDismiss} aria-label="Dismiss"><X size={16} /></button>}
   </div>;
 }
 
-export function ErrorState({ title, error, retry }: { title: string; error: unknown; retry?: () => void }) {
-  return <Callout title={title} action={retry && <Button size="s" onClick={retry}><RefreshCw size={13} />Retry</Button>}>
-    {error instanceof Error ? error.message : 'Try again.'}
-  </Callout>;
+/** Something didn't work, in place, with the server's own words and a way to try again. */
+export function Problem({ title, error, retry }: { title: string; error: unknown; retry?: () => void }) {
+  return <Note tone="bad" title={title} action={retry && <Button onClick={retry}>Try again</Button>}><p className="break">{error instanceof Error ? error.message : 'Try again.'}</p></Note>;
 }
 
-export function LoadingState({ label = 'Loading…', rows = 4 }: { label?: string; rows?: number }) {
-  return <div className="loading" role="status" aria-label={label}>
-    {Array.from({ length: rows }, (_, i) => <div className="skeleton" key={i} style={{ width: `${92 - i * 11}%`, animationDelay: `${i * 0.08}s` }} />)}
-  </div>;
+/** A command to run on the server, with a copy button. */
+export function Command({ children }: { children: string }) {
+  const [copied, copy] = useCopy();
+  return <div className="cmd"><code>{children}</code><button type="button" onClick={() => copy(children)}>{copied ? 'Copied' : 'Copy'}</button></div>;
+}
+
+// eslint-disable-next-line react/only-export-components
+export function useCopy() {
+  const [copied, setCopied] = useState(false);
+  const copy = (text: string) => void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); });
+  return [copied, copy] as const;
 }
 
 export function Empty({ title, children, action }: { title: string; children?: React.ReactNode; action?: React.ReactNode }) {
-  return <div className="empty"><h2 className="empty__title">{title}</h2>{children && <p className="empty__text">{children}</p>}{action && <div className="empty__action">{action}</div>}</div>;
+  return <div className="empty"><h2>{title}</h2>{children && <p>{children}</p>}{action}</div>;
 }
 
-/** Positions a soft pill behind the active item and glides it when the selection changes. */
-function useThumb(active: string) {
-  const box = useRef<HTMLDivElement>(null);
-  const ready = useRef(false);
-  const [style, setStyle] = useState<React.CSSProperties>({ opacity: 0 });
-  useLayoutEffect(() => {
-    const measure = () => {
-      const el = box.current?.querySelector<HTMLElement>('[data-active="true"]');
-      if (!el) { setStyle({ opacity: 0 }); return; }
-      setStyle({ width: el.offsetWidth, height: el.offsetHeight, transform: `translate(${el.offsetLeft}px, ${el.offsetTop}px)`, opacity: 1, transition: ready.current ? undefined : 'none' });
-      ready.current = true;
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined' || !box.current) return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(box.current);
-    return () => observer.disconnect();
-  }, [active]);
-  return { box, thumb: <span className="thumb" aria-hidden="true" style={style} /> };
+/** Gray bars where text will be. */
+export function Loading({ label = 'Loading', rows = 4 }: { label?: string; rows?: number }) {
+  return <div className="loading" role="status" aria-label={label}>{Array.from({ length: rows }, (_, i) => <span className="sk" key={i} style={{ width: `${70 - i * 9}%` }} />)}</div>;
 }
 
-export function Tabs<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: { value: T; label: React.ReactNode }[]; label: string }) {
-  const { box, thumb } = useThumb(value);
-  return <div className="tabs" role="tablist" aria-label={label} ref={box}>
-    {thumb}
-    {items.map(item => <button key={item.value} type="button" role="tab" aria-selected={value === item.value} data-active={value === item.value} className="tabs__tab" onClick={() => onChange(item.value)}>{item.label}</button>)}
-  </div>;
+export function Facts({ rows }: { rows: (readonly [React.ReactNode, React.ReactNode] | false | null | undefined)[] }) {
+  return <dl className="facts">{rows.filter(r => !!r).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 
-export function Segmented<T extends string>({ value, onChange, items, label, size = 'm' }: { value: T; onChange: (v: T) => void; items: { value: T; label: React.ReactNode }[]; label: string; size?: 's' | 'm' }) {
-  const { box, thumb } = useThumb(value);
-  return <div className={`segmented segmented--${size}`} role="group" aria-label={label} ref={box}>
-    {thumb}
-    {items.map(item => <button key={item.value} type="button" aria-pressed={value === item.value} data-active={value === item.value} onClick={() => onChange(item.value)}>{item.label}</button>)}
-  </div>;
+export function Segmented<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: { value: T; label: React.ReactNode }[]; label: string }) {
+  return <div className="seg" role="group" aria-label={label}>{items.map(item => <button key={item.value} type="button" aria-pressed={value === item.value} onClick={() => onChange(item.value)}>{item.label}</button>)}</div>;
 }
 
-export function ChipInput({ id, value, onChange, placeholder = 'Type and press Enter', label }: { id?: string; value: string[]; onChange: (v: string[]) => void; placeholder?: string; label: string }) {
+export function Find({ value, onChange, label, className = '' }: { value: string; onChange: (v: string) => void; label: string; className?: string }) {
+  return <label className={`find ${className}`.trim()}><Search size={18} aria-hidden="true" /><input type="search" aria-label={label} placeholder={label} value={value} onChange={e => onChange(e.target.value)} /></label>;
+}
+
+/** The bare switch. Give it a `label`, or wrap it with SwitchRow when its words are on the page. */
+export function Switch({ checked, onChange, label, id, describedBy, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; id?: string; describedBy?: string; disabled?: boolean }) {
+  return <button type="button" role="switch" id={id} aria-checked={checked} aria-label={label} aria-describedby={describedBy} disabled={disabled} className="switch" onClick={() => onChange(!checked)}><span /></button>;
+}
+export function SwitchRow({ checked, onChange, title, hint, id, describedBy }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint?: string; id?: string; describedBy?: string }) {
+  return <div className="field yes"><span onClick={() => onChange(!checked)}>{title}{hint && <small>{hint}</small>}</span><Switch checked={checked} onChange={onChange} label={title} id={id} describedBy={describedBy} /></div>;
+}
+
+export function ChipInput({ id, value, onChange, placeholder = 'Add one', label, describedBy, invalid }: { id?: string; value: string[]; onChange: (v: string[]) => void; placeholder?: string; label: string; describedBy?: string; invalid?: boolean }) {
   const [pending, setPending] = useState('');
   const add = () => {
     const items = pending.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
     if (items.length) onChange([...new Set([...value, ...items])]);
     setPending('');
   };
-  return <div className="chips">
-    {value.map((item, i) => <span className="chip" key={`${item}-${i}`}>{item}<button type="button" aria-label={`Remove ${item} from ${label}`} onClick={() => onChange(value.filter((_, n) => n !== i))}><X size={12} /></button></span>)}
-    <input id={id} className="chips__input" value={pending} placeholder={value.length ? 'Add another' : placeholder} onChange={e => setPending(e.target.value)} onBlur={add}
+  return <div className={`chip-input${invalid ? ' chip-input--bad' : ''}`}>
+    {value.map((item, i) => <span key={`${item}-${i}`}>{item}<button type="button" aria-label={`Remove ${item} from ${label}`} onClick={() => onChange(value.filter((_, n) => n !== i))}><X size={14} /></button></span>)}
+    <input id={id} value={pending} placeholder={placeholder} aria-describedby={describedBy} aria-invalid={invalid} enterKeyHint="done" onChange={e => setPending(e.target.value)} onBlur={add}
       onKeyDown={e => {
         if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); }
         else if (e.key === 'Backspace' && !pending && value.length) onChange(value.slice(0, -1));
@@ -174,23 +91,6 @@ export function ChipInput({ id, value, onChange, placeholder = 'Type and press E
   </div>;
 }
 
-export function Field({ label, htmlFor, hint, children, error }: { label: React.ReactNode; htmlFor?: string; hint?: React.ReactNode; children: React.ReactNode; error?: React.ReactNode }) {
-  return <div className="field">
-    <label className="field__label" htmlFor={htmlFor}>{label}</label>
-    {children}
-    {hint && <p className="field__hint">{hint}</p>}
-    {error && <p className="field__error">{error}</p>}
-  </div>;
-}
-
-export function Switch({ checked, onChange, title, description, tone }: { checked: boolean; onChange: (v: boolean) => void; title: string; description?: string; tone?: 'human' }) {
-  return <label className={`switch${tone ? ` switch--${tone}` : ''}`}>
-    <input type="checkbox" role="switch" checked={checked} onChange={e => onChange(e.target.checked)} />
-    <span className="switch__track" aria-hidden="true" />
-    <span className="switch__text"><span className="switch__title">{title}</span>{description && <span className="switch__desc">{description}</span>}</span>
-  </label>;
-}
-
-export function Kbd({ children }: { children: React.ReactNode }) {
-  return <kbd className="kbd">{children}</kbd>;
+export function Field({ label, htmlFor, hint, children, full }: { label: React.ReactNode; htmlFor?: string; hint?: React.ReactNode; children: React.ReactNode; full?: boolean }) {
+  return <div className={full ? 'field field--full' : 'field'}><label htmlFor={htmlFor}>{label}</label>{children}{hint && <small>{hint}</small>}</div>;
 }

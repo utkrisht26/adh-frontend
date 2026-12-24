@@ -1,3 +1,5 @@
+import { capitalize, formatScore, plural } from './format';
+
 export interface CrawlEvent {
   timestamp: number;
   url: string;
@@ -19,18 +21,41 @@ export function readableError(raw?: string | null): string {
   return line.length > 240 ? `${line.slice(0, 239).trimEnd()}…` : line;
 }
 
+/** The command a "Browser not installed" message gives, with the server's own Python when it named one. */
+export const installCommand = (error: string) => /^Browser not installed\. Run: (.+? install chromium)/.exec(error)?.[1] ?? null;
+
 export function describeEvent(e: CrawlEvent): string {
   const m = e.metadata ?? {};
   switch (e.verdict) {
-    case 'running': return `Started at depth ${m.depth ?? 0}`;
-    case 'kept': return m.score != null ? `Scored ${m.score.toFixed(2)}, kept` : 'Kept';
-    case 'dropped': return `${m.judge ?? 'Judge'} scored ${(m.score ?? 0).toFixed(2)}, below ${(m.threshold ?? 0).toFixed(2)}`;
-    case 'pruned': return `Skipped: ${m.reason || 'not worth fetching'}`;
+    case 'running': return m.depth ? `${plural(m.depth, 'link')} in` : 'The first page';
+    case 'kept': return m.score != null ? `Scored ${formatScore(m.score)}` : '';
+    case 'dropped': return m.score != null ? `Scored ${formatScore(m.score)}${m.threshold != null ? `, needs ${formatScore(m.threshold)}` : ''}` : m.reason || 'Not on topic';
+    case 'pruned': return capitalize(m.reason || 'not worth opening');
     case 'failed': return readableError(m.error);
-    case 'saturated': return `Stopped: ${m.reason || 'no new content'}`;
+    case 'saturated': return capitalize(m.reason || 'nothing new came up');
     case 'warning': return m.reason || '';
     default: return '';
   }
+}
+
+const VERDICTS: Record<string, string> = { running: 'Opening', kept: 'Kept', dropped: 'Left out', pruned: 'Skipped', failed: 'Failed', saturated: 'Stopped', warning: 'Note' };
+export const verdictLabel = (verdict: string) => VERDICTS[verdict] ?? capitalize(verdict.replaceAll('_', ' '));
+
+/** "docs.python.org" and "3/library" from a page's address. */
+export function splitUrl(raw: string): { site: string; path: string } {
+  try {
+    const u = new URL(raw);
+    return { site: u.host.replace(/^www\./, ''), path: (decodeURI(u.pathname) + u.search).replace(/^\/|\/$/g, '') };
+  } catch { return { site: raw, path: '' }; }
+}
+
+/** A page's own name on its site: its path, or the site for the home page. */
+export const pageName = (url: string) => { const { site, path } = splitUrl(url); return path || site; };
+
+/** A page that was opened and then decided on only needs its decision. */
+export function decisions(events: CrawlEvent[]): CrawlEvent[] {
+  const decided = new Set(events.filter(e => e.verdict !== 'running').map(e => e.url));
+  return events.filter(e => e.verdict !== 'running' || !decided.has(e.url));
 }
 
 /** Drop repeats of the same "running" event (older servers logged the seed twice). */
@@ -51,12 +76,12 @@ export interface BrowserHealth { state: BrowserState; message: string; install_c
 /** What the console should say about the crawler's browser, or null when there's nothing to say. */
 export function browserNotice(b?: BrowserHealth | null): { tone: 'bad' | 'info'; title: string; text: string; command?: string } | null {
   if (!b) return null;
-  if (b.state === 'installing') return { tone: 'info', title: 'Installing the crawler’s browser', text: 'One-time download. Crawls use plain HTTP until it finishes.' };
+  if (b.state === 'installing') return { tone: 'info', title: 'The crawler is getting its browser', text: 'This is a one-time download. Until it finishes, pages that need JavaScript come back thin.' };
   if (b.state === 'missing' || b.state === 'install_failed') {
     return {
       tone: 'bad',
-      title: b.state === 'missing' ? 'The crawler’s browser isn’t installed' : 'Couldn’t install the crawler’s browser',
-      text: 'Crawls fall back to plain HTTP, so pages that need JavaScript come back thin. Run this on the server, then crawl again:',
+      title: b.state === 'missing' ? 'The crawler has no browser' : 'The crawler couldn’t install its browser',
+      text: 'Pages that need JavaScript come back thin. Run this on the server:',
       command: b.install_command || BROWSER_INSTALL_HINT,
     };
   }

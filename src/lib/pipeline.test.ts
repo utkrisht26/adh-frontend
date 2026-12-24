@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { attrition, runStages, statusTone } from './pipeline';
-import { datasetSummary } from '../../mock/fixtures';
+import { attrition, listStages, runStages } from './pipeline';
+import { datasetSummary, runs } from '../../mock/fixtures';
 
 const states = (status: string, opts = {}) => runStages(status, opts).map(s => s.state);
 
@@ -18,9 +18,14 @@ describe('runStages', () => {
     expect(states('cancelled', { hasPlan: true })).toEqual(['done', 'done', 'stopped', 'todo', 'todo']);
     expect(states('failed', { hasDataset: true })[3]).toBe('stopped');
   });
-  it('gives awaiting_approval its own tone', () => {
-    expect(statusTone('awaiting_approval')).toBe('human');
-    expect(statusTone('acquiring')).toBe('active');
+  it('stops a run that gathered nothing at Gather instead of offering a build', () => {
+    expect(states('succeeded', { hasDataset: false, nothing: true })).toEqual(['done', 'done', 'stopped', 'todo', 'todo']);
+  });
+  it('reads how far a run got from a row of the runs list', () => {
+    const row = (id: string) => listStages(runs.find(r => r.run_id === id)!).map(s => s.state);
+    expect(row('run_c2a913')).toEqual(['done', 'done', 'done', 'done', 'done']);
+    expect(row('run_a40e7d')).toEqual(['done', 'done', 'done', 'waiting', 'todo']);
+    expect(row('run_09ff12')).toEqual(['done', 'done', 'stopped', 'todo', 'todo']);
   });
 });
 

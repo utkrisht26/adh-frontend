@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserNotice, dedupeEvents, describeEvent, readableError, type CrawlEvent } from './crawl';
+import { browserNotice, decisions, dedupeEvents, describeEvent, installCommand, pageName, readableError, type CrawlEvent } from './crawl';
 
 const RAW = `BrowserType.launch: Executable doesn't exist at C:\\Users\\me\\AppData\\Local\\ms-playwright\\chromium-1223\\chrome-win64\\chrome.exe
 ╔════════════════════════════════════════╗
@@ -16,6 +16,8 @@ describe('readableError', () => {
   it('keeps a server-shortened message as is', () => {
     const msg = 'Browser not installed. Run: C:\\proj\\.venv\\Scripts\\python.exe -m playwright install chromium';
     expect(readableError(msg)).toBe(msg);
+    expect(installCommand(msg)).toBe('C:\\proj\\.venv\\Scripts\\python.exe -m playwright install chromium');
+    expect(installCommand('HTTP 503')).toBeNull();
   });
   it('drops banner lines and caps length', () => {
     expect(readableError('net::ERR_FAILED\n║ x ║')).toBe('net::ERR_FAILED');
@@ -28,6 +30,18 @@ describe('events', () => {
   const ev = (verdict: string, t = 100, metadata: CrawlEvent['metadata'] = { depth: 0 }): CrawlEvent => ({ timestamp: t, url: 'https://a.test/', verdict, metadata });
   it('shows a failure without repeating the word Failed', () => {
     expect(describeEvent(ev('failed', 1, { error: RAW }))).toMatch(/^Browser not installed/);
+  });
+  it('puts scores on the same 0 to 100 scale as the pages', () => {
+    expect(describeEvent(ev('kept', 1, { score: 0.91 }))).toBe('Scored 91');
+    expect(describeEvent(ev('dropped', 1, { score: 0.12, threshold: 0.35 }))).toBe('Scored 12, needs 35');
+  });
+  it('drops "opening" once the page has its decision, and keeps pages still open', () => {
+    const open = { ...ev('running'), url: 'https://a.test/b' };
+    expect(decisions([ev('running'), ev('kept', 101), open]).map(e => [e.url, e.verdict])).toEqual([['https://a.test/', 'kept'], ['https://a.test/b', 'running']]);
+  });
+  it('names a page by its path, and the home page by its site', () => {
+    expect(pageName('https://www.docs.test/3/library/?x=1')).toBe('3/library/?x=1');
+    expect(pageName('https://www.docs.test/')).toBe('docs.test');
   });
   it('removes the duplicate seed running event', () => {
     const out = dedupeEvents([ev('running', 100.1), ev('running', 100.4), ev('failed', 125)]);

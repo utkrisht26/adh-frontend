@@ -1,23 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
-import { ArrowDown } from 'lucide-react';
 import { api, type PageOut } from '../../lib/api';
-import { formatDuration, middleTruncate } from '../../lib/format';
-import { statusLabel } from '../../lib/pipeline';
-import { Button, Callout, CountUp, ErrorState, LoadingState, PageHeader, Section, Segmented, StatusBadge } from '../../components/ui';
-import { PageViewer } from './PageViewer';
-import { dedupeEvents, describeEvent, readableError, type CrawlEvent } from '../../lib/crawl';
+import { downloadFile, formatDuration, plural } from '../../lib/format';
+import { decisions, dedupeEvents, describeEvent, installCommand, pageName, readableError, splitUrl, verdictLabel, type CrawlEvent } from '../../lib/crawl';
+import { FailedPage, LoadingPage, Page, type Crumb } from '../../app/Page';
+import { points, trolleyStuck } from '../../scene/scenes';
+import { Button, Command, LinkButton, Note, Problem, Segmented } from '../../components/ui';
+import { Score } from '../runs/SourcePlan';
+import { PageReader } from './PageReader';
 
 type SortKey = 'score' | 'tokens' | 'depth';
+type Show = 'all' | 'kept' | 'left' | 'failed';
+/** Which decisions each filter shows. Notes and pages being opened only show under All. */
+const SHOW: Record<Show, (e: CrawlEvent) => boolean> = { all: () => true, kept: e => e.verdict === 'kept', left: e => e.verdict === 'dropped' || e.verdict === 'pruned', failed: e => e.verdict === 'failed' };
+const CRAWLER: Crumb = { label: 'Crawler', to: '/crawl' };
+const depthOf = (p: PageOut) => (p.depth ? `${plural(p.depth, 'link')} in` : 'the first page');
 
 export function CrawlJob() {
   const { jobId = '' } = useParams();
   const [events, setEvents] = useState<CrawlEvent[]>([]);
   const [follow, setFollow] = useState(true);
-  const [selected, setSelected] = useState<PageOut | null>(null);
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'score', desc: true });
-  const [verdict, setVerdict] = useState<string>('all');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortKey>('score');
+  const [show, setShow] = useState<Show>('all');
   const cursor = useRef(0);
   const feed = useRef<HTMLDivElement>(null);
 
@@ -28,7 +34,7 @@ export function CrawlJob() {
   const active = !!job.data && ['queued', 'running'].includes(job.data.status);
   const cancel = useMutation({ mutationFn: () => api.cancelJob(jobId), onSuccess: () => void job.refetch() });
 
-  useEffect(() => { cursor.current = 0; setEvents([]); }, [jobId]);
+  useEffect(() => { cursor.current = 0; setEvents([]); setPicked(null); }, [jobId]);
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -43,76 +49,76 @@ export function CrawlJob() {
     void poll();
     return () => { stopped = true; clearTimeout(timer); };
   }, [jobId, active]);
-  useEffect(() => { if (follow && feed.current) feed.current.scrollTop = feed.current.scrollHeight; }, [events, follow, verdict]);
+  // A live crawl follows its newest decision. A finished one opens at the start.
+  useEffect(() => { if (active && follow && feed.current) feed.current.scrollTop = feed.current.scrollHeight; }, [events, follow, show, active]);
 
-  const counts = useMemo(() => events.reduce<Record<string, number>>((acc, e) => { acc[e.verdict] = (acc[e.verdict] ?? 0) + 1; return acc; }, {}), [events]);
-  const shownEvents = verdict === 'all' ? events : events.filter(e => e.verdict === verdict);
   const pages = useMemo(() => {
-    const val = (p: PageOut) => (sort.key === 'score' ? p.relevance_score ?? 0 : sort.key === 'tokens' ? p.token_estimate ?? 0 : p.depth ?? 0);
-    return [...(job.data?.pages ?? [])].sort((a, b) => (sort.desc ? val(b) - val(a) : val(a) - val(b)));
+    const value = (p: PageOut) => (sort === 'score' ? p.relevance_score ?? 0 : sort === 'tokens' ? p.token_estimate ?? 0 : p.depth ?? 0);
+    return [...(job.data?.pages ?? [])].sort((a, b) => (sort === 'depth' ? value(a) - value(b) : value(b) - value(a)));
   }, [job.data?.pages, sort]);
 
-  if (job.isPending) return <LoadingState rows={6} />;
-  if (!job.data) return <div className="stack"><PageHeader title="Crawl not found" back={{ to: '/crawl', label: 'Crawler' }} /><ErrorState title="Couldn’t load this crawl" error={job.error} retry={() => void job.refetch()} /></div>;
+  if (job.isPending) return <LoadingPage crumbs={[CRAWLER]} />;
+  if (!job.data) return <FailedPage title="Couldn’t load this crawl" gone="The line ends here" error={job.error} retry={() => void job.refetch()} crumbs={[CRAWLER]} back={{ label: 'Back to the crawler', to: '/crawl' }} />;
+
   const j = job.data;
+  const { site } = splitUrl(j.url);
+  const count = (s: Show) => events.filter(SHOW[s]).length;
   // Older servers only published kept pages at the end; the event log knows sooner.
-  const kept = Math.max(j.n_pages ?? 0, counts.kept ?? 0);
-  const dropped = (counts.dropped ?? 0) + (counts.pruned ?? 0);
+  const kept = Math.max(j.n_pages ?? 0, count('kept'));
+  const opened = j.pages_fetched ?? 0;
+  const missed = Math.max(j.pages_failed ?? 0, count('failed'));
+  const again = `/crawl/new?url=${encodeURIComponent(j.url)}`;
+  const error = j.status === 'failed' ? readableError(j.error ?? events.find(e => e.verdict === 'failed')?.metadata.error) : '';
+  const command = installCommand(error);
+  const crumbs: Crumb[] = [CRAWLER, { label: site }];
+  const meta = <span title={j.url}>{j.job_id}, from {pageName(j.url)}</span>;
+  const why = command ? 'The server is missing the browser it opens pages with. Run this there, then crawl again.' : error;
 
-  return <div className="stack crawl">
-    <PageHeader back={{ to: '/crawl', label: 'Crawler' }} title={<span className="crawl-title" title={j.url}>{j.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>}
-      meta={<><StatusBadge status={j.status} />{j.saturated && <span className="tag" title="Stopped because new pages stopped adding new content">saturated</span>}<span className="data">{j.job_id}</span></>}
-      actions={active && <Button variant="danger" onClick={() => cancel.mutate()} disabled={cancel.isPending}>{cancel.isPending ? 'Stopping…' : 'Stop crawl'}</Button>} />
-    {job.isError && <ErrorState title="Couldn’t refresh this crawl" error={job.error} retry={() => void job.refetch()} />}
-    {cancel.isError && <ErrorState title="Couldn’t stop the crawl" error={cancel.error} />}
-    {j.status === 'failed' && <Callout title="This crawl failed">{readableError(j.error ?? (counts.failed ? events.find(e => e.verdict === 'failed')?.metadata.error : null))}</Callout>}
-    {j.status !== 'failed' && j.warning && <Callout tone="human" title={active ? 'Heads up' : 'Finished with a caveat'}>{j.warning}</Callout>}
-    <section className="card flow-card" aria-label="Keep or drop">
-      <Flow active={active} events={events} />
-      <dl className="flow-card__stats">
-        <div className="flow-stat flow-stat--kept"><dt>Pages kept</dt><dd className="num"><CountUp value={kept} /></dd></div>
-        <div className="flow-stat flow-stat--dropped"><dt>Dropped by judge</dt><dd className="num"><CountUp value={dropped} /></dd></div>
-        <div className="flow-stat"><dt>Pages fetched</dt><dd className="num"><CountUp value={j.pages_fetched} />{(j.pages_failed ?? 0) > 0 && <span className="flow-stat__note" title="Pages that failed to load">{j.pages_failed} failed</span>}</dd></div>
-        <div className="flow-stat"><dt>Duration</dt><dd className="num">{formatDuration(j.duration ?? 0)}</dd></div>
-      </dl>
-    </section>
-    <div className="crawl-grid">
-      <Section title="Every decision" className="crawl-pane" flush aside={<select className="select" aria-label="Filter decisions" value={verdict} onChange={e => setVerdict(e.target.value)}>
-        <option value="all">All {events.length}</option>{Object.entries(counts).map(([v, n]) => <option key={v} value={v}>{statusLabel(v)} {n}</option>)}</select>}>
-        <div className="decisions" ref={feed} onScroll={() => { const el = feed.current; if (el) setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 40); }}>
-          {shownEvents.length === 0 && <p className="trace__empty faint">{active ? 'Waiting for the first decision…' : 'No decisions recorded.'}</p>}
-          {shownEvents.map((e, i) => <div key={i} className={`decision-row decision-row--${e.verdict}`}>
-            <span className="decision-row__dot" aria-hidden="true" />
-            <span className="decision-row__body"><span className="data truncate" title={e.url}>{middleTruncate(e.url.replace(/^https?:\/\//, ''), 70)}</span><span className="decision-row__why">{statusLabel(e.verdict)}. {describeEvent(e)}</span></span>
-            <time className="num faint">{new Date(e.timestamp * 1000).toLocaleTimeString(undefined, { hour12: false })}</time>
-          </div>)}
+  if (j.status === 'failed' && kept === 0 && events.length === 0 || command && kept === 0) return <Page full art={trolleyStuck} crumbs={crumbs} meta={meta} title="The trolley is stuck"
+    lead={<p className="break">It opened {plural(opened, 'page')} and kept none. {why}</p>}
+    actions={<LinkButton kind="go" to={again}>Crawl again</LinkButton>} extra={command && <Command>{command}</Command>} />;
+
+  const title = active ? (j.status === 'queued' && !kept ? 'Waiting to leave' : `${plural(kept, 'page')} kept so far`) : j.status === 'failed' ? 'The trolley got stuck' : `${plural(kept, 'page')} kept`;
+  const lead = active ? 'Pages on topic take the upper track. The rest go down.'
+    : j.status === 'failed' ? `It kept ${plural(kept, 'page')} before it stopped. ${why}`
+    : j.status === 'cancelled' ? 'You stopped this crawl. What it kept is here.'
+    : j.saturated ? 'New pages stopped adding anything new, so it came back early.'
+    : 'It went as far as you let it.';
+  const shown = decisions(events).filter(SHOW[show]);
+  const current = pages.find(p => p.url === picked) ?? pages[0];
+  const downloadAll = () => downloadFile(`${site}-pages.md`, pages.map(p => `<!-- ${p.url} -->\n\n${p.markdown.trim()}\n`).join('\n\n'), 'text/markdown');
+
+  return <Page art={points(active)} height={430} crumbs={crumbs} meta={meta} title={title} lead={<p className="break">{lead}</p>}
+    actions={active ? <Button kind="sky" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? 'Stopping…' : 'Stop the crawl'}</Button>
+      : <><LinkButton kind="go" to={again}>Crawl again</LinkButton>{pages.length > 1 && <Button kind="sky" onClick={downloadAll}>Download all {pages.length} pages</Button>}</>}
+    extra={<dl className="tally">
+      <div><dt>Opened</dt><dd>{opened.toLocaleString()}</dd></div><div><dt>Left out</dt><dd>{count('left').toLocaleString()}</dd></div>
+      {missed > 0 && <div><dt>Failed</dt><dd>{missed.toLocaleString()}</dd></div>}<div><dt>Time</dt><dd>{formatDuration(j.duration ?? 0)}</dd></div>
+    </dl>}>
+    {(job.isError || cancel.isError || command || (j.status !== 'failed' && j.warning)) && <div className="wrap stack">
+      {command && <Command>{command}</Command>}
+      {job.isError && <Problem title="Couldn’t refresh this crawl" error={job.error} retry={() => void job.refetch()} />}
+      {cancel.isError && <Problem title="Couldn’t stop the crawl" error={cancel.error} />}
+      {j.status !== 'failed' && j.warning && <Note title={active ? 'Something to know' : 'It finished with a problem'}><p className="break">{j.warning}</p></Note>}
+    </div>}
+    <div className="wrap panes">
+      <section className="pane" aria-labelledby="decisions">
+        <div className="bar"><h2 id="decisions">Every decision</h2></div>
+        <Segmented<Show> label="Show" value={show} onChange={setShow} items={[{ value: 'all', label: 'All' }, { value: 'kept', label: 'Kept' }, { value: 'left', label: 'Left out' }, { value: 'failed', label: 'Failed' }]} />
+        <div className="pane__list" ref={feed} tabIndex={0} role="region" aria-label="Decisions" onScroll={() => { const el = feed.current; if (el) setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 40); }}>
+          {shown.length ? <ul className="calls">{shown.map((e, i) => { const said = describeEvent(e); return <li key={i} className={`call--${e.verdict}`}><i aria-hidden="true" /><b title={e.url}>{pageName(e.url)}</b><small title={new Date(e.timestamp * 1000).toLocaleTimeString()}>{verdictLabel(e.verdict)}{said && `. ${said}`}</small></li>; })}</ul>
+            : <p className="hint">{events.length ? (show === 'failed' ? 'Nothing failed.' : 'No page is in this list.') : active ? 'Waiting for the first decision.' : 'No decisions were recorded.'}</p>}
         </div>
-        {!follow && <div className="trace__foot"><Button size="s" variant="ghost" onClick={() => setFollow(true)}><ArrowDown size={13} />Jump to newest</Button></div>}
-      </Section>
-      <Section title="Kept pages" className="crawl-pane" aside={<Segmented<SortKey> size="s" label="Sort kept pages" value={sort.key} onChange={k => setSort({ key: k, desc: k !== 'depth' })} items={[{ value: 'score', label: 'Score' }, { value: 'tokens', label: 'Tokens' }, { value: 'depth', label: 'Depth' }]} />}>
-        {pages.length === 0 ? <p className="trace__empty faint">{kept > 0 ? `${kept} kept so far. Update the server to list them while the crawl runs.` : 'No pages kept yet.'}</p> : <ul className="kept">{pages.map((p, i) => { let path = p.url; try { const u = new URL(p.url); path = u.pathname + u.search; } catch { /* keep raw */ }
-          return <li key={i}><button type="button" className="kept__item" onClick={() => setSelected(p)} title={p.url}>
-            <span className="kept__path data">{middleTruncate(path, 52)}</span>
-            <span className="kept__meta"><span className="kept__score num">{p.relevance_score == null ? '—' : p.relevance_score.toFixed(2).replace(/^0/, '')}</span><span>{(p.token_estimate ?? 0).toLocaleString()} tokens</span><span>depth {p.depth}</span></span>
-          </button></li>; })}</ul>}
-      </Section>
+        {active && !follow && <div className="foot"><Button onClick={() => { setFollow(true); if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }}>Jump to newest</Button></div>}
+      </section>
+      <section className="pane" aria-labelledby="kept">
+        <div className="bar"><h2 id="kept">Kept pages</h2></div>
+        <Segmented<SortKey> label="Sort by" value={sort} onChange={setSort} items={[{ value: 'score', label: 'Score' }, { value: 'tokens', label: 'Length' }, { value: 'depth', label: 'Depth' }]} />
+        {pages.length ? <ul className="kept pane__list">{pages.map((p, i) => <li key={`${p.url}-${i}`}><button type="button" aria-current={p === current} title={p.url} onClick={() => setPicked(p.url)}>
+          <Score value={p.relevance_score} label="on topic" /><span><b>{pageName(p.url)}</b><small>{plural(p.token_estimate ?? 0, 'token')}, {depthOf(p)}</small></span>
+        </button></li>)}</ul> : <p className="hint">{kept > 0 ? active ? `${plural(kept, 'page')} kept so far. This server lists them when the crawl ends.` : `It kept ${plural(kept, 'page')}, but the server didn’t send their text.` : active ? 'None yet.' : 'It kept no pages. A lower score to pass, or other topic words, may help.'}</p>}
+      </section>
+      {current ? <PageReader key={current.url} page={current} /> : <div className="reader"><p className="hint">A page you pick opens here.</p></div>}
     </div>
-    {selected && <PageViewer page={selected} onClose={() => setSelected(null)} />}
-  </div>;
-}
-
-const LANE = [0, 0.55, 1.1, 1.7, 2.2, 2.8, 3.3, 3.9, 4.4];
-
-/** Pages flow through the relevance check: kept ones rise, dropped ones sink. Follows the real ratio of recent decisions. */
-function Flow({ active, events }: { active: boolean; events: CrawlEvent[] }) {
-  const recent = events.filter(e => e.verdict === 'kept' || e.verdict === 'dropped' || e.verdict === 'pruned').slice(-LANE.length);
-  const lane = LANE.map((d, i) => ({ d, keep: recent.length ? recent[i % recent.length].verdict === 'kept' : i % 3 === 0 }));
-  return <div className={active ? 'flow flow--active' : 'flow'} role="img" aria-label={active ? 'Pages flowing through the relevance check' : 'Crawl finished'}>
-    <span className="flow__in" />
-    <span className="flow__gate" />
-    <span className="flow__label flow__label--gate">relevance check</span>
-    <span className="flow__label flow__label--kept">Kept</span>
-    <span className="flow__label flow__label--dropped">Dropped</span>
-    {active && lane.map((p, i) => <span key={i} className={p.keep ? 'flow__p flow__p--keep' : 'flow__p flow__p--drop'} style={{ animationDelay: `${p.d}s` }} />)}
-  </div>;
+  </Page>;
 }

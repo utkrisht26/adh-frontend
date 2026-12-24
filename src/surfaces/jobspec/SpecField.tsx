@@ -1,99 +1,85 @@
-import { ChipInput } from '../../components/ui';
+import { useState } from 'react';
+import { ChipInput, Field, SwitchRow } from '../../components/ui';
 import type { SpecIssue } from '../../lib/api';
-import { fieldId, resolveNode } from './schema';
+import { CHOICES, HINTS, SUGGESTIONS, TALL, WIDE, labelFor, type FieldDef } from './fields';
+import { fieldId, resolveNode, valueAt } from './schema';
 import type { SchemaNode, Draft } from './schema';
 
-const LABELS: Record<string, string> = {
-  name: 'Job name', description: 'Dataset goal', motivation: 'Why this dataset?',
-  record_schema_ref: 'Record schema file', verifiability_tier: 'Verification tier',
-  generator_models: 'Generator models', judge_config: 'Judge panel',
-  pii_policy: 'Personal data policy', generation_params: 'Generation parameters (JSON)',
-  splits: 'Dataset splits (JSON)', max_cost_usd: 'Maximum cost (USD)',
-  max_llm_tokens: 'Maximum LLM tokens', recency_after: 'Published after (YYYY-MM-DD)',
-};
-const HINTS: Record<string, string> = {
-  record_schema_ref: 'Local JSON Schema file on the server. Tier 1 requires an x-verifier hook.',
-  verifiability_tier: 'Tier 1 uses executable checks. Tier 2 uses a judge panel. Tier 3 combines them.',
-  judge_config: 'Tiers 2 and 3 require models from at least two distinct families.',
-  generator_models: 'Use provider:model identifiers. Deployment overrides are shown above.',
-  splits: 'Fractions must total 1. Evaluation splits also require decontamination references.',
-  decontaminate_against: 'Local evaluation-reference files. Required for validation or test splits.',
-  allow_unknown_licenses: 'Include sources whose license is unknown. This does not grant publishing rights.',
-  approval_gate: 'Review discovered sources before acquisition begins.',
-};
-
-/** snake_case → "Sentence case", keeping known acronyms. */
-function humanize(key: string): string {
-  const words = key.split('_').map((w) => ({ url: 'URL', pii: 'PII', llm: 'LLM', mb: 'MB', usd: 'USD', id: 'ID', ref: 'reference', s: '(s)' }[w] ?? w));
-  const text = words.join(' ').replace(' (s)', ' (seconds)');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 interface Props {
-  node: SchemaNode; root: SchemaNode; path: string[]; value: unknown;
+  def: FieldDef; root: SchemaNode; draft: Draft;
   onChange: (path: string[], value: unknown) => void;
   issues: SpecIssue[]; raw: Record<string, string>;
   onJson: (path: string[], text: string) => void;
-  required?: boolean;
+  /** What an optional group starts from when it is switched on. */
+  groupDefault?: unknown;
 }
 
-export function SpecField(props: Props) {
-  const { node, root, path, value, onChange, issues, raw, onJson, required } = props;
+const at = (e: SpecIssue) => (e.path ?? []).join('.');
+
+/** One setting, drawn from its type in the server's schema. */
+export function SpecField({ def, root, draft, onChange, issues, raw, onJson, groupDefault }: Props) {
+  const { path, node } = def;
   const resolved = resolveNode(node, root);
-  const key = path[path.length - 1];
+  const key = path.join('.');
   const id = fieldId(path);
-  const label = LABELS[key] ?? humanize(key);
-  const nullable = node.anyOf?.some((n) => n.type === 'null');
-  const errors = issues.filter((e) => (e.path ?? []).join('.') === path.join('.'));
-  const described = `${id}-hint ${id}-errors`;
-  const shared = { id, 'aria-describedby': described, 'aria-invalid': errors.length > 0 };
+  const label = labelFor(path);
+  const hint = HINTS[key];
+  const set = valueAt(draft, path);
+  const value = set === undefined ? node.default : set;
+  const nullable = !!node.anyOf?.some(n => n.type === 'null');
+  const errors = issues.filter(e => at(e) === key || (key === 'target_size' && at(e).startsWith('target_size.')));
+  const bad = errors.length > 0;
+  const shared = { id, 'aria-describedby': `${id}-hint ${id}-errors`, 'aria-invalid': bad || undefined };
+  const words = CHOICES[key];
+  const after = <><small id={`${id}-hint`} hidden={!hint}>{hint}</small><div id={`${id}-errors`}>{errors.map((e, i) => <em key={i}>{e.message}</em>)}</div></>;
+
+  if (resolved.type === 'boolean' || (key !== 'target_size' && resolved.type === 'object' && resolved.properties)) {
+    const group = resolved.type === 'object';
+    return <div className={WIDE.has(key) ? 'field--full' : undefined}>
+      <SwitchRow id={id} title={label} hint={hint} checked={group ? value != null : Boolean(value)} describedBy={`${id}-errors`} onChange={on => onChange(path, group ? (on ? structuredClone(groupDefault ?? {}) : null) : on)} />
+      <div id={`${id}-errors`} className="field">{errors.map((e, i) => <em key={i}>{e.message}</em>)}</div>
+    </div>;
+  }
+
   let control;
-  if (path.join('.') === 'target_size') {
+  if (key === 'target_size') {
     const target = (value ?? {}) as Draft;
     const unit = target.tokens != null ? 'tokens' : 'records';
-    control = <div className="spec-target">
-      <select aria-label="Target unit" value={unit} onChange={(e) => onChange(path, { records: null, tokens: null, [e.target.value]: target[unit] ?? 100 })}>
-        <option value="records">Records</option><option value="tokens">Tokens</option>
-      </select>
-      <input {...shared} type="number" min={1} step={1} value={String(target[unit] ?? '')} onChange={(e) => onChange(path, { records: null, tokens: null, [unit]: e.target.value === '' ? '' : Number(e.target.value) })} />
-      {issues.filter((e) => (e.path ?? []).length > path.length && (e.path ?? [])[0] === 'target_size').map((e, i) => <span className="field__error" key={i}>{e.message}</span>)}
-    </div>;
-  } else if (resolved.type === 'object' && resolved.properties) {
-    const object = (value ?? {}) as Draft;
-    return <fieldset id={id} className="spec-group">
-      <legend>{label}</legend>
-      <p id={`${id}-hint`} className="field__hint">{HINTS[key] ?? resolved.description}</p>
-      {nullable && <label className="check"><input type="checkbox" checked={value != null} onChange={(e) => onChange(path, e.target.checked ? {} : null)} /> Enable {label.toLowerCase()}</label>}
-      {(!nullable || value != null) && Object.entries(resolved.properties).map(([name, child]) =>
-        <SpecField {...props} key={name} node={child} path={[...path, name]} value={object[name] ?? child.default} required={resolved.required?.includes(name)} />)}
-      <div id={`${id}-errors`}>{errors.map((e, i) => <p className="field__error" key={i}>{e.message}</p>)}</div>
-    </fieldset>;
-  } else if (resolved.type === 'boolean') {
-    control = <label className="check"><input {...shared} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(path, e.target.checked)} />{label}</label>;
-  } else if (resolved.enum || key === 'verifiability_tier') {
-    const choices = resolved.enum ?? [1, 2, 3];
-    control = <select {...shared} value={value == null ? '' : String(value)} onChange={(e) => onChange(path, e.target.value === '' && nullable ? null : resolved.type === 'integer' ? Number(e.target.value) : e.target.value)}>
-      <option value="">{nullable ? 'Server default' : 'Choose…'}</option>
-      {choices.map((v) => <option key={v} value={v}>{key === 'verifiability_tier' ? ({ 1: '1 — Executable checks', 2: '2 — LLM judge panel', 3: '3 — Checks + judge panel' }[Number(v)]) : v}</option>)}
+    return <>
+      <Field label={label} htmlFor={id}><input {...shared} type="number" min={1} step={1} value={String(target[unit] ?? '')} onChange={e => onChange(path, { records: null, tokens: null, [unit]: e.target.value === '' ? '' : Number(e.target.value) })} />{after}</Field>
+      <Field label="Counted in" htmlFor={`${id}-unit`}><select id={`${id}-unit`} value={unit} onChange={e => onChange(path, { records: null, tokens: null, [e.target.value]: target[unit] ?? 100 })}><option value="records">Records</option><option value="tokens">Tokens</option></select></Field>
+    </>;
+  }
+  if (resolved.enum) {
+    control = <select {...shared} value={value == null ? '' : String(value)} onChange={e => onChange(path, e.target.value === '' && nullable ? null : resolved.type === 'integer' && e.target.value !== '' ? Number(e.target.value) : e.target.value)}>
+      {(nullable || value == null || value === '') && <option value="">{nullable ? 'Server default' : 'Choose one'}</option>}
+      {resolved.enum.map(v => <option key={v} value={v}>{words?.[v] ?? v}</option>)}
     </select>;
   } else if (resolved.type === 'array' && resolveNode(resolved.items ?? {}, root).type === 'string') {
     const items = Array.isArray(value) ? value.map(String) : [];
     const choices = resolveNode(resolved.items ?? {}, root).enum;
-    control = choices ? <div id={id} className="spec-choices">{choices.map((item) => <label key={item} className="check"><input type="checkbox" checked={items.includes(String(item))} onChange={(e) => onChange(path, e.target.checked ? [...items, item] : items.filter((v) => v !== item))} />{item}</label>)}</div>
-      : <ChipInput id={id} label={label} value={items} onChange={(v) => onChange(path, v)} />;
+    control = choices
+      ? <div id={id} className="chips" role="group" aria-label={label} aria-describedby={`${id}-errors`}>{choices.map(String).map(c => <button key={c} type="button" className="chip" aria-pressed={items.includes(c)} onClick={() => onChange(path, items.includes(c) ? items.filter(v => v !== c) : [...items, c])}>{words?.[c] ?? c}</button>)}</div>
+      : <ChipInput id={id} label={label} value={items} invalid={bad} describedBy={`${id}-hint ${id}-errors`} onChange={v => onChange(path, v.length || !nullable ? v : null)} />;
+    if (choices) return <div className="field field--full"><span className="field__label">{label}</span>{control}{after}</div>;
   } else if (resolved.type === 'object' || resolved.type === 'array') {
-    control = <textarea {...shared} className="code-input" rows={5} spellCheck={false} value={raw[path.join('.')] ?? JSON.stringify(value ?? {}, null, 2)} onChange={(e) => onJson(path, e.target.value)} />;
+    control = <textarea {...shared} className="mono" rows={3} spellCheck={false} value={raw[key] ?? JSON.stringify(value ?? {}, null, 2)} onChange={e => onJson(path, e.target.value)} />;
+  } else if (key === 'limits.max_runtime_seconds') {
+    control = <Hours {...shared} seconds={value} onChange={v => onChange(path, v)} />;
   } else if (resolved.type === 'number' || resolved.type === 'integer') {
-    control = <input {...shared} type="number" step={resolved.type === 'integer' ? 1 : 'any'} min={resolved.minimum} max={resolved.maximum} value={value == null ? '' : String(value)} onChange={(e) => onChange(path, e.target.value === '' ? (nullable ? null : '') : Number(e.target.value))} />;
-  } else if (key === 'description' || key === 'motivation') {
-    control = <textarea {...shared} rows={key === 'description' ? 4 : 2} value={String(value ?? '')} onChange={(e) => onChange(path, e.target.value)} />;
+    control = <input {...shared} type="number" step={resolved.type === 'integer' ? 1 : 'any'} min={resolved.minimum} max={resolved.maximum} value={value == null ? '' : String(value)} onChange={e => onChange(path, e.target.value === '' ? (nullable ? null : '') : Number(e.target.value))} />;
+  } else if (TALL.has(key)) {
+    control = <textarea {...shared} rows={2} value={String(value ?? '')} onChange={e => onChange(path, e.target.value)} />;
   } else {
-    control = <input {...shared} type="text" value={String(value ?? '')} minLength={resolved.minLength} onChange={(e) => onChange(path, e.target.value === '' && nullable ? null : e.target.value)} />;
+    const ideas = SUGGESTIONS[key];
+    control = <><input {...shared} type="text" list={ideas && `${id}-ideas`} value={String(value ?? '')} minLength={resolved.minLength} onChange={e => onChange(path, e.target.value === '' && nullable ? null : e.target.value)} />
+      {ideas && <datalist id={`${id}-ideas`}>{ideas.map(i => <option key={i} value={i} />)}</datalist>}</>;
   }
-  return <div className="field">
-    {resolved.type !== 'boolean' && <label className="field__label" htmlFor={id}>{label}{required && <span className="req" aria-label="required"> *</span>}</label>}
-    {control}
-    {HINTS[key] ? <p className="field__hint" id={`${id}-hint`}>{HINTS[key]}</p> : <span id={`${id}-hint`} hidden />}
-    <div id={`${id}-errors`}>{errors.map((e, i) => <p className="field__error" key={i}>{e.message}</p>)}</div>
-  </div>;
+  return <Field label={label} htmlFor={id} full={WIDE.has(key)}>{control}{after}</Field>;
+}
+
+/** The server counts in seconds, people plan in hours. Keeps what was typed, so "1.5" can be typed digit by digit. */
+function Hours({ seconds, onChange, ...rest }: { seconds: unknown; onChange: (v: number | '') => void; id: string; 'aria-invalid'?: boolean; 'aria-describedby': string }) {
+  const [text, setText] = useState(typeof seconds === 'number' ? String(+(seconds / 3600).toFixed(2)) : '');
+  return <input {...rest} type="number" min={0} step="any" value={text} onChange={e => { setText(e.target.value); onChange(e.target.value === '' ? '' : Math.round(Number(e.target.value) * 3600)); }} />;
 }

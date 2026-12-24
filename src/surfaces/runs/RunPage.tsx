@@ -1,208 +1,222 @@
-import { useEffect, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Hammer, PencilLine, RotateCcw } from 'lucide-react';
-import { api, ApiError, type DatasetSummary, type RunOut } from '../../lib/api';
-import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, runStages } from '../../lib/pipeline';
-import { formatCompact, formatCost, formatDate, formatDuration, formatRelative } from '../../lib/format';
-import { describeOutcome } from '../../lib/outcome';
-import { LiveVial, Rack } from '../../components/Rack';
-import { Button, Callout, CountUp, Empty, ErrorState, LoadingState, PageHeader, Section, StatusBadge, Tabs, VialGauge } from '../../components/ui';
+import { api, ApiError, type RunOut } from '../../lib/api';
+import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, attrition, runStages, type Stage } from '../../lib/pipeline';
+import { formatDate, formatRelative, formatSpan, plural, secondsSince } from '../../lib/format';
+import { describeOutcome, limitHit } from '../../lib/outcome';
+import { arrivedLead, lossesOf, reportCrate } from '../../lib/report';
+import { sourceName, useBuild } from '../../lib/runs';
 import { useNow } from '../../lib/events';
+import { FailedPage, LoadingPage, Page, type Crumb } from '../../app/Page';
+import { Rolling } from '../../scene/Art';
+import { cratesFor, type Wagon } from '../../scene/crates';
+import { arrived, blockedLine, building, emptyWagons, parked, quietLine, ready, report, searching, snowedIn, type Scene } from '../../scene/scenes';
+import { StageLine } from '../../components/line';
+import { Button, Empty, LinkButton, Loading, Note, Problem } from '../../components/ui';
 import { ApprovalGate } from './ApprovalGate';
 import { ActivityTrace, RecentActivity } from './ActivityTrace';
-import { DatasetReport } from './DatasetReport';
-import { useBuild } from '../../lib/runs';
-import { SourcePlan } from './SourcePlan';
+import { DatasetReport, LossesRow, LossesUnderHero } from './DatasetReport';
+import { RunLimits } from './limits';
+import { SourcePlan, Topics } from './SourcePlan';
 import { SpecSummary } from './SpecSummary';
 
-type View = 'review' | 'overview' | 'sources' | 'dataset' | 'activity' | 'spec';
+export type View = 'review' | 'overview' | 'sources' | 'dataset' | 'activity' | 'spec';
+const LABELS: Record<View, string> = { review: 'Review sources', overview: 'Overview', sources: 'Sources', dataset: 'Dataset', activity: 'Activity', spec: 'Job spec' };
+const RUNS: Crumb = { label: 'Runs', to: '/runs' };
 
 export function RunPage() {
   const { runId = '' } = useParams();
+  // While an approved train drives off, polling waits, so the page doesn't change under it.
+  const leaving = useRef(false);
   const query = useQuery({
     queryKey: ['run', runId],
     queryFn: () => api.getRun(runId),
-    refetchInterval: q => (q.state.data && ACTIVE_RUN_STATUSES.includes(q.state.data.status) ? 2000 : false),
+    refetchInterval: q => (!leaving.current && q.state.data && ACTIVE_RUN_STATUSES.includes(q.state.data.status) ? 2000 : false),
   });
-  if (query.isPending) return <LoadingState label="Loading run" rows={6} />;
-  if (!query.data) return <div className="stack"><PageHeader title="Run not found" back={{ to: '/runs', label: 'Runs' }} /><ErrorState title="Couldn’t load this run" error={query.error} retry={() => void query.refetch()} /></div>;
-  return <RunView key={query.data.run_id} run={query.data} refetch={() => void query.refetch()} refreshError={query.isError ? query.error : null} />;
+  if (query.isPending) return <LoadingPage crumbs={[RUNS]} />;
+  if (!query.data) return <FailedPage title="Couldn’t load this run" gone="The line ends here" error={query.error} retry={() => void query.refetch()} crumbs={[RUNS]} back={{ label: 'Back to your runs', to: '/runs' }} />;
+  return <RunView key={query.data.run_id} run={query.data} refetch={() => { leaving.current = false; void query.refetch(); }} onLeaving={() => { leaving.current = true; }} refreshError={query.isError ? query.error : null} />;
 }
 
-function RunView({ run, refetch, refreshError }: { run: RunOut; refetch: () => void; refreshError: unknown }) {
+interface Hero { art: Scene | ReactNode; height: number; title: string; lead: ReactNode; actions?: ReactNode; under?: ReactNode }
+
+function RunView({ run, refetch, onLeaving, refreshError }: { run: RunOut; refetch: () => void; onLeaving: () => void; refreshError: unknown }) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const reviewing = run.status === 'awaiting_approval';
-  const spec = useQuery({ queryKey: ['run-spec', run.run_id], queryFn: () => api.getRunSpec(run.run_id), staleTime: Infinity });
-  const datasetEnabled = ['succeeded', 'failed', 'cancelled'].includes(run.status);
-  const dataset = useQuery({ queryKey: ['run-dataset', run.run_id], queryFn: () => api.getDatasetSummary(run.run_id), enabled: datasetEnabled, retry: false });
-  const noDataset = dataset.error instanceof ApiError && dataset.error.status === 404;
-  const hasDataset = !!dataset.data;
-  useEffect(() => { if (run.status !== 'building') void client.invalidateQueries({ queryKey: ['run-dataset', run.run_id] }); }, [run.status, run.run_id, client]);
-
-  const views: { value: View; label: string }[] = [
-    ...(reviewing ? [{ value: 'review' as View, label: 'Review sources' }] : [{ value: 'overview' as View, label: 'Overview' }]),
-    ...(!reviewing ? [{ value: 'sources' as View, label: `Sources ${run.plan?.sources?.length ?? ''}`.trim() }] : []),
-    { value: 'dataset', label: 'Dataset' }, { value: 'activity', label: 'Activity' }, { value: 'spec', label: 'Job spec' },
-  ];
-  const requested = params.get('view') as View | null;
-  const view: View = views.some(v => v.value === requested) ? requested! : views[0].value;
-
-  const cancel = useMutation({ mutationFn: () => api.cancelRun(run.run_id), onSuccess: () => { refetch(); void client.invalidateQueries({ queryKey: ['runs'] }); } });
-  const restart = useMutation({ mutationFn: () => api.restartRun(run.run_id), onSuccess: fresh => { void client.invalidateQueries({ queryKey: ['runs'] }); navigate(`/runs/${fresh.run_id}`); } });
-  const build = useBuild(run.run_id, refetch);
-  const terminal = TERMINAL_RUN_STATUSES.includes(run.status);
-  // The stop reason picks which header action is the likely fix; that one is drawn as primary.
-  const fix = terminal ? describeOutcome(run.exit_reason, run.error) : null;
-  const fixAction = fix?.notable ? fix.action : null;
-  const canCancel = ['discovering', 'acquiring'].includes(run.status);
-
-  return <div className="stack">
-    <PageHeader
-      back={{ to: '/runs', label: 'Runs' }}
-      title={spec.data?.name || run.job_id}
-      meta={<><StatusBadge status={run.status} /><span className="data">{run.run_id}</span><span>Started {formatDate(run.created_at)}</span><span title={run.updated_at}>Updated {formatRelative(run.updated_at)}</span></>}
-      visual={<Rack size="l" stages={runStages(run.status, { hasDataset, hasPlan: !!run.plan })} />}
-      actions={<>
-        {canCancel && <Button variant="danger" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? 'Cancelling…' : 'Cancel run'}</Button>}
-        {terminal && <><Button variant={fixAction === 'edit' ? 'primary' : undefined} onClick={() => navigate(`/runs/${run.run_id}/edit`)}><PencilLine size={15} />Edit and run again</Button>
-          <Button variant={fixAction === 'rerun' ? 'primary' : undefined} onClick={() => restart.mutate()} disabled={restart.isPending}><RotateCcw size={15} />{restart.isPending ? 'Starting…' : 'Run again'}</Button></>}
-      </>}
-    />
-
-    {refreshError != null && <ErrorState title="Couldn’t refresh this run" error={refreshError} retry={refetch} />}
-    {terminal && <StopReason run={run} />}
-    {cancel.isError && <ErrorState title="Couldn’t cancel the run" error={cancel.error} />}
-    {restart.isError && <ErrorState title="Couldn’t start a new run" error={restart.error} />}
-
-    <Tabs<View> label="Run views" value={view} onChange={v => setParams({ view: v }, { replace: true })} items={views} />
-
-    {view === 'review' && <ApprovalGate run={run} refetch={refetch} target={(spec.data as { target_size?: unknown } | undefined)?.target_size} />}
-    {view === 'overview' && <div className="run-grid">
-      <div className="stack">
-        {ACTIVE_RUN_STATUSES.includes(run.status) ? <LiveHero run={run} limits={limitsOf(spec.data)} /> : <NextStep run={run} hasDataset={hasDataset} noDataset={noDataset} build={build} />}
-        {hasDataset && <DatasetReport runId={run.run_id} status={run.status} summary={dataset.data!} brief />}
-        {ACTIVE_RUN_STATUSES.includes(run.status) && <RecentActivity runId={run.run_id} status={run.status} />}
-        {!!run.notes?.length && <Section title="Notes" aside={`${run.notes.length}`}><ul className="notes">{run.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></Section>}
-      </div>
-      <div className="stack">
-        <Budgets run={run} spec={spec} build={dataset.data} />
-        <Coverage run={run} />
-      </div>
-    </div>}
-    {view === 'sources' && <SourcePlan run={run} />}
-    {view === 'dataset' && (run.status === 'building'
-      ? <Building />
-      : !datasetEnabled ? <Empty title="The dataset comes after gathering">Once sources are approved and gathered, you can build the dataset here.</Empty>
-      : dataset.isPending ? <LoadingState label="Loading dataset" />
-      : hasDataset ? <DatasetReport runId={run.run_id} status={run.status} summary={dataset.data!} build={build} />
-      : noDataset ? <Empty title={run.status === 'succeeded' ? 'No dataset yet' : 'No dataset was saved'} action={run.status === 'succeeded' && <Button variant="primary" onClick={() => build.mutate()} disabled={build.isPending}><Hammer size={15} />{build.isPending ? 'Starting…' : 'Build dataset'}</Button>}>
-          {run.status === 'succeeded' ? 'The corpus is gathered. Building generates records, verifies them, cleans them and writes the files.' : 'This run stopped before a dataset summary was written.'}
-        </Empty>
-      : <ErrorState title="Couldn’t load the dataset summary" error={dataset.error} retry={() => void dataset.refetch()} />)}
-    {build.isError && view === 'dataset' && <ErrorState title="Build didn’t start" error={build.error} />}
-    {view === 'activity' && <ActivityTrace runId={run.run_id} status={run.status} />}
-    {view === 'spec' && <SpecSummary runId={run.run_id} spec={spec} />}
-  </div>;
-}
-
-function Building() {
-  return <div className="building card" role="status"><LiveVial level={0.5} label="Building" /><div><p className="building__title">Building the dataset</p><p className="muted">Generating records, running the verifier and jury, then removing PII, duplicates and eval overlap. This page updates on its own.</p></div></div>;
-}
-
-type Limits = { max_pages_scraped?: number | null; max_llm_tokens?: number | null; max_cost_usd?: number | null; max_storage_mb?: number | null; max_runtime_seconds?: number | null };
-const limitsOf = (spec?: { limits?: Record<string, unknown> | null }) => (spec?.limits ?? null) as Limits | null;
-
-const HERO: Record<string, { title: string; text: string }> = {
-  discovering: { title: 'Searching for sources', text: 'When discovery finishes, the run pauses so you can choose what to gather.' },
-  acquiring: { title: 'Gathering sources', text: 'Fetching the pages and files you approved.' },
-  building: { title: 'Building records', text: 'Generating records, then the verifier, the jury and the cleaners check each one.' },
-};
-
-/** The stage a live run is in, as one large vial with the number that matters most right now. */
-function LiveHero({ run, limits }: { run: RunOut; limits: Limits | null }) {
-  const now = useNow(1000);
-  const m = run.metrics;
-  const elapsed = Math.max(0, (now - Date.parse(run.created_at)) / 1000);
-  const hero = HERO[run.status] ?? HERO.discovering;
-  let big: ReactNode; let unit: string;
-  if (run.status === 'acquiring') {
-    big = <CountUp value={m?.pages_scraped ?? 0} fromZero />; unit = limits?.max_pages_scraped ? `pages of ${limits.max_pages_scraped.toLocaleString()} allowed` : 'pages gathered';
-  } else if (run.status === 'building') {
-    big = <CountUp value={m?.llm_tokens ?? 0} fromZero format={formatCompact} />; unit = limits?.max_llm_tokens ? `model tokens of ${formatCompact(limits.max_llm_tokens)} allowed` : 'model tokens used';
-  } else {
-    big = formatDuration(elapsed); unit = 'searching so far';
-  }
-  return <section className="hero card" aria-label="Run progress">
-    <LiveVial level={0.58} label={`${hero.title}, in progress`} />
-    <div className="hero__body">
-      <p className="hero__eyebrow"><span className="hero__dot" aria-hidden="true" />{hero.title}</p>
-      <p className="big-number">{big}</p>
-      <p className="hero__unit">{unit}</p>
-      <p className="hero__text">{hero.text}</p>
-    </div>
-  </section>;
-}
-
-function NextStep({ run, hasDataset, noDataset, build }: { run: RunOut; hasDataset: boolean; noDataset: boolean; build: ReturnType<typeof useBuild> }) {
-  const s = run.status;
-  if (s === 'building') return <Building />;
-  if (s === 'discovering') return <Callout tone="info" title="Searching for sources">When discovery finishes, this run will pause so you can choose which sources to gather.</Callout>;
-  if (s === 'acquiring') return <Callout tone="info" title="Gathering approved sources">Pages and files are being fetched. Watch the Activity tab for each step.</Callout>;
-  if (s === 'succeeded' && noDataset) return <div className="next">
-    <div><p className="next__title">The corpus is ready to build</p><p className="muted">Building generates records, verifies them, cleans them and writes the dataset files.</p></div>
-    <Button variant="primary" onClick={() => build.mutate()} disabled={build.isPending}><Hammer size={15} />{build.isPending ? 'Starting…' : 'Build dataset'}</Button>
-    {build.isError && <ErrorState title="Build didn’t start" error={build.error} />}
-  </div>;
-  if (s === 'succeeded' && hasDataset) return null;
-  return null;
-}
-
-/**
- * What the run has used, against its ceilings. This is the one place spend lives on the
- * overview, so every metric shows even when the spec sets no limit for it.
- */
-function Budgets({ run, spec, build }: { run: RunOut; spec: { data?: { limits?: Record<string, unknown> | null }; isPending: boolean; isError: boolean; error: unknown }; build?: DatasetSummary }) {
-  const limits = limitsOf(spec.data) ?? {};
+  const id = run.run_id;
   const live = ACTIVE_RUN_STATUSES.includes(run.status);
-  const now = useNow(1000, live);
-  const m = run.metrics;
-  const elapsed = Math.max(0, ((live ? now : Date.parse(run.updated_at)) - Date.parse(run.created_at)) / 1000);
-  const b = build?.metrics;
-  return <Section title="Budget" aside={live ? 'Stops at the first limit it reaches' : 'Discovery and gathering'} className="budget">
-    {spec.isPending ? <LoadingState rows={3} /> : <div className="budget__list">
-      {spec.isError && <ErrorState title="Couldn’t load limits" error={spec.error} />}
-      <VialGauge label="Spend" value={m?.cost_usd ?? 0} unknown={m?.cost_usd == null && (m?.llm_tokens ?? 0) > 0} limit={limits.max_cost_usd} format={v => formatCost(v)} note={m?.cost_usd == null && (m?.llm_tokens ?? 0) > 0 ? 'The model provider didn’t report cost' : undefined} />
-      <VialGauge label="Model tokens" value={m?.llm_tokens ?? 0} limit={limits.max_llm_tokens} format={formatCompact} />
-      <VialGauge label={live ? 'Running for' : 'Took'} value={elapsed} limit={limits.max_runtime_seconds} format={formatDuration} />
-      <VialGauge label="Pages gathered" value={m?.pages_scraped ?? 0} limit={limits.max_pages_scraped} />
-      {limits.max_storage_mb != null && <p className="faint budget__fine">Storage limit {limits.max_storage_mb.toLocaleString()} MB</p>}
-      {b && <p className="budget__build">Building the dataset used <strong className="num">{formatCompact(b.llm_tokens ?? 0)}</strong> more tokens{b.cost_usd != null ? <>, <strong className="num">{formatCost(b.cost_usd)}</strong></> : ''}.</p>}
-    </div>}
-  </Section>;
-}
+  const terminal = TERMINAL_RUN_STATUSES.includes(run.status);
+  const reviewing = run.status === 'awaiting_approval';
+  const now = useNow(5000, live);
 
-/** Why a finished run stopped, in plain words. The header's matching action is highlighted as the fix. */
-function StopReason({ run }: { run: RunOut }) {
+  const spec = useQuery({ queryKey: ['run-spec', id], queryFn: () => api.getRunSpec(id), staleTime: Infinity });
+  const dataset = useQuery({ queryKey: ['run-dataset', id], queryFn: () => api.getDatasetSummary(id), enabled: terminal, retry: false });
+  // Kept by the approval on this page. The server doesn't say which sources were sent, so after a reload it isn't known.
+  const sent = useQuery<string[]>({ queryKey: ['run-sent', id], queryFn: skipToken }).data;
+  const noDataset = dataset.error instanceof ApiError && dataset.error.status === 404;
+  const summary = terminal ? dataset.data : undefined;
+  useEffect(() => { if (run.status !== 'building') void client.invalidateQueries({ queryKey: ['run-dataset', id] }); }, [run.status, id, client]);
+
+  const cancel = useMutation({ mutationFn: () => api.cancelRun(id), onSuccess: () => { refetch(); void client.invalidateQueries({ queryKey: ['runs'] }); } });
+  const restart = useMutation({ mutationFn: () => api.restartRun(id), onSuccess: fresh => { void client.invalidateQueries({ queryKey: ['runs'] }); navigate(`/runs/${fresh.run_id}`); } });
+  const build = useBuild(id, refetch);
+
+  const nothing = run.exit_reason === 'no_sources';
+  const stages = runStages(run.status, { hasDataset: summary ? true : terminal && !noDataset ? null : false, hasPlan: !!run.plan, nothing });
+  const arrivedNow = run.status === 'succeeded' && !!summary;
+  const views: View[] = reviewing ? ['review', 'activity', 'spec'] : arrivedNow ? ['overview', 'sources', 'activity', 'spec'] : ['overview', 'sources', 'dataset', 'activity', 'spec'];
+  const requested = params.get('view') as View | null;
+  const view = requested && views.includes(requested) ? requested : views[0];
+
+  const buildIt = <Button kind="go" onClick={() => build.mutate()} disabled={build.isPending}>{build.isPending ? 'Starting…' : 'Build the dataset'}</Button>;
+  const edit = (label: string, kind?: 'go' | 'sky') => <LinkButton kind={kind} to={`/runs/${id}/edit`}>{label}</LinkButton>;
+  const again = (label: string, kind?: 'go' | 'sky') => <Button kind={kind} onClick={() => restart.mutate()} disabled={restart.isPending}>{restart.isPending ? 'Starting…' : label}</Button>;
+
+  const tabs = <Tabs views={views} view={view} onChange={v => setParams(v === views[0] ? {} : { view: v }, { replace: true })} side={arrivedNow && <>{edit('Edit and run again')}{again('Run again')}</>} />;
+  const page = {
+    crumbs: [RUNS, { label: spec.data?.name || run.job_id }],
+    meta: <span title={`Started ${formatDate(run.created_at)}, last change ${formatDate(run.updated_at)}`}>{id}, started {formatRelative(run.created_at, now)}</span>,
+  };
+  const problems = <>
+    {refreshError != null && <Problem title="Couldn’t refresh this run" error={refreshError} retry={refetch} />}
+    {cancel.isError && <Problem title="Couldn’t cancel the run" error={cancel.error} />}
+    {restart.isError && <Problem title="Couldn’t start a new run" error={restart.error} />}
+    {build.isError && !summary && <Problem title="The build didn’t start" error={build.error} />}
+  </>;
+  const activity = <ActivityTrace runId={id} status={run.status} />;
+  const jobSpec = <SpecSummary runId={id} spec={spec} />;
+
+  if (reviewing) return <ApprovalGate run={run} refetch={refetch} onLeaving={onLeaving} target={spec.data?.target_size} page={page} tabs={tabs} problems={problems}>
+    {view === 'activity' ? activity : view === 'spec' ? jobSpec : null}
+  </ApprovalGate>;
+
+  const gathered = run.metrics?.pages_scraped ?? 0;
+  const pages = plural(gathered, 'page');
+  const kept = gathered > 0 ? `${gathered === 1 ? 'The page' : `The ${pages}`} it already has ${gathered === 1 ? 'is' : 'are'} kept.` : '';
   const outcome = describeOutcome(run.exit_reason, run.error);
-  if (!outcome?.notable) return null;
-  const isLimit = run.exit_reason?.startsWith('max_');
-  return <Callout tone={run.status === 'succeeded' ? 'human' : 'bad'} title={outcome.title}>
-    <p>{outcome.text}</p>
-    {run.error && !isLimit && <p className="data callout__error">{run.error}</p>}
-  </Callout>;
+
+  function hero(): Hero {
+    if (run.status === 'discovering') return {
+      art: searching, height: 330, title: `Looking for sources, ${formatSpan(secondsSince(run.created_at, now))} in`,
+      lead: spec.data?.discovery?.approval_gate === false ? 'When it has a list, it goes on by itself and starts gathering.' : 'When it has a list, the train stops at the signal and asks you which ones to take.',
+      actions: <CancelRun cancel={cancel} />,
+    };
+    if (run.status === 'acquiring') return {
+      art: <Rolling wagons={wagonsOf(run, sent)} />, height: 390, title: `${pages} gathered so far`,
+      lead: `It is fetching ${sent?.length ? `the ${plural(sent.length, 'source')} you sent` : 'the sources on this train'}. Then it waits for you to build.`,
+      actions: <CancelRun cancel={cancel} />,
+    };
+    if (run.status === 'building') return { art: building, height: 390, title: 'In the shed, being built', lead: 'Rough pages go in and checked records come out.' };
+    if (run.status === 'succeeded') {
+      if (summary) {
+        const a = attrition(summary); const crate = reportCrate(a);
+        const lost = lossesOf(a).map(l => cratesFor(l.n, crate));
+        const title = a.shipped === 0 ? 'It arrived empty' : a.shipped == null ? 'It arrived' : `${plural(a.shipped, 'record')} arrived`;
+        const lead = `${arrivedLead(a)} It finished ${formatRelative(run.updated_at, now)}.`;
+        if (a.shipped === 0) return { art: arrived(0), height: 390, title, lead: arrivedLead(a), actions: <>{edit('Edit the plan and run again', 'go')}</> };
+        if (view !== 'overview') return { art: arrived(cratesFor(a.shipped ?? 0, crate)), height: 300, title, lead };
+        return { art: report(cratesFor(a.shipped ?? 0, crate), lost), height: 440, title, lead, under: (a.shipped != null || lost.length > 0) && <LossesUnderHero a={a} /> };
+      }
+      if (nothing) return { art: emptyWagons, height: 390, title: 'It came back with nothing', lead: outcome?.text, actions: <>{edit('Edit the plan and run again', 'go')}{again('Run again as it was', 'sky')}</> };
+      if (noDataset) return {
+        art: ready, height: 390, title: 'Ready for the shed',
+        lead: `${gathered ? `${pages} ${gathered === 1 ? 'is' : 'are'} in.` : 'Everything is in.'} Building writes the records, checks them and makes the files. It is the part that costs the most.`,
+        actions: <>{buildIt}{edit('Edit and run again', 'sky')}{again('Run again', 'sky')}</>,
+      };
+      return { art: quietLine, height: 390, title: dataset.isError ? 'This run finished' : 'Checking what arrived', lead: dataset.isError ? 'Its report didn’t load.' : 'Asking the server for the report.', actions: <>{edit('Edit and run again', 'sky')}{again('Run again', 'sky')}</> };
+    }
+    if (run.status === 'cancelled') return {
+      art: parked, height: 420, title: 'Parked on the siding',
+      lead: gathered ? `You cancelled this run after ${pages}. ${gathered === 1 ? 'It is' : 'They are'} kept.` : 'You cancelled this run before it gathered anything.',
+      actions: <>{again('Run it again', 'go')}{edit('Edit the plan first', 'sky')}</>,
+    };
+    const hit = limitHit(run.exit_reason, spec.data?.limits);
+    if (hit) return {
+      art: snowedIn, height: 420, title: 'Stopped in the snow', lead: `It ${hit.did}, so it stopped while ${summary ? 'building' : run.plan ? 'gathering' : 'looking for sources'}. ${kept}`,
+      actions: <>{edit('Raise the limit and run again', 'go')}{again('Run again as it was', 'sky')}</>,
+    };
+    return {
+      art: blockedLine, height: 420, title: outcome?.title ?? 'Something blocked the line', lead: outcome?.text ?? 'The run stopped, and the server gave no reason.',
+      actions: outcome?.action === 'edit' ? <>{edit('Edit the plan and run again', 'go')}{again('Run again as it was', 'sky')}</> : <>{again('Run it again', 'go')}{edit('Edit the plan first', 'sky')}</>,
+    };
+  }
+
+  const topics = new Map([...(run.plan?.aspects ?? []), ...(run.plan?.synthesis_aspects ?? [])].map(a => [a.aspect_id, a.topic]));
+  const empty = !!summary && attrition(summary).shipped === 0;
+  const reportBody = summary && <>{empty && arrivedNow && <LossesRow a={attrition(summary)} />}<DatasetReport runId={id} status={run.status} summary={summary} build={build} gathering={run.metrics} topics={topics} /></>;
+  const limits = <RunLimits run={run} spec={spec} build={summary?.metrics} />;
+
+  return <Page {...page} {...hero()}>
+    <div className="wrap stack">
+      {tabs}
+      {problems}
+      {view === 'overview' && <Overview run={run} stages={stages} sent={sent} limits={limits} arrived={arrivedNow ? reportBody : null} datasetError={terminal && dataset.isError && !noDataset ? dataset.error : null} retryDataset={() => void dataset.refetch()} />}
+      {view === 'sources' && <><SourcePlan run={run} sent={sent} /><Topics run={run} /></>}
+      {view === 'dataset' && (run.status === 'building' ? <Empty title="Still in the shed">The report opens here when the build finishes.</Empty>
+        : !terminal ? <Empty title="The dataset comes later">Once the pages are in, you can build it here.</Empty>
+        : dataset.isPending ? <Loading label="Loading the dataset" />
+        : summary ? <><p className="lead">{attrition(summary).shipped == null ? 'This is what it had when it stopped.' : <><b>{plural(attrition(summary).shipped!, 'record')}</b> had arrived when it stopped.</>} {arrivedLead(attrition(summary))}</p><LossesRow a={attrition(summary)} />{reportBody}</>
+        : !noDataset ? <Problem title="Couldn’t load the report" error={dataset.error} retry={() => void dataset.refetch()} />
+        : run.status === 'succeeded' && !nothing ? <Empty title="Not built yet" action={buildIt}>{gathered ? `The ${pages} ${gathered === 1 ? 'is' : 'are'} kept until you build.` : 'What it gathered is kept until you build.'}</Empty>
+        : <Empty title="No dataset was made">{nothing ? 'Nothing was gathered to build from.' : `This run stopped before the build. ${kept}`}</Empty>)}
+      {view === 'activity' && activity}
+      {view === 'spec' && jobSpec}
+    </div>
+  </Page>;
 }
 
-function Coverage({ run }: { run: RunOut }) {
-  const aspects = [...new Map([...(run.plan?.aspects ?? []), ...(run.plan?.synthesis_aspects ?? [])].map(a => [a.aspect_id, a])).values()];
-  const synth = new Set((run.plan?.synthesis_aspects ?? []).map(a => a.aspect_id));
-  return <Section title="Coverage plan" className="coverage-plan" aside={aspects.length ? `${aspects.length} aspects` : undefined}>
-    {aspects.length ? <ul className="aspects">{aspects.map(a => <li key={a.aspect_id}>
-      <p className="aspects__topic">{a.topic}{synth.has(a.aspect_id) && <span className="tag">synthesis</span>}</p>
-      {a.rationale && <p className="muted aspects__why">{a.rationale}</p>}
-    </li>)}</ul> : <p className="faint">Aspects appear when discovery finishes.</p>}
-  </Section>;
+/** Wagons for a moving train. Names are drawn only when it is known which sources were sent. */
+function wagonsOf(run: RunOut, sent?: string[]): Wagon[] {
+  const all = run.plan?.sources ?? [];
+  return all.filter(s => !sent || sent.includes(s.source_id)).map(s => ({ id: s.source_id, name: sent || all.length === 1 ? sourceName(s) : '', records: s.estimated_yield }));
 }
 
+function CancelRun({ cancel }: { cancel: { isPending: boolean; mutate: () => void } }) {
+  return <Button kind="sky" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? 'Cancelling…' : 'Cancel this run'}</Button>;
+}
+
+function Tabs({ views, view, onChange, side }: { views: View[]; view: View; onChange: (v: View) => void; side?: ReactNode }) {
+  const move = (e: React.KeyboardEvent) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = views[(views.indexOf(view) + step + views.length) % views.length];
+    onChange(next);
+    (e.currentTarget.querySelector(`[data-view=${next}]`) as HTMLElement | null)?.focus();
+  };
+  return <div className="tabs">
+    <div className="tabs__list" role="tablist" aria-label="Parts of this run" onKeyDown={move}>{views.map(v => <button key={v} type="button" role="tab" data-view={v} aria-selected={v === view} tabIndex={v === view ? 0 : -1} onClick={() => onChange(v)}>{LABELS[v]}</button>)}</div>
+    {side && <div className="tabs__side">{side}</div>}
+  </div>;
+}
+
+function Overview({ run, stages, sent, limits, arrived: finished, datasetError, retryDataset }: { run: RunOut; stages: Stage[]; sent?: string[]; limits: ReactNode; arrived: ReactNode; datasetError: unknown; retryDataset: () => void }) {
+  const outcome = describeOutcome(run.exit_reason, run.error);
+  const limited = !!run.exit_reason?.startsWith('max_');
+  const notes = !!run.notes?.length && <section><h2>Notes from the run</h2><ul className="bullets">{run.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></section>;
+  const said = run.error && !(run.status === 'failed' && limited) ? run.error : null;
+  if (finished) return <>
+    {outcome?.notable && run.exit_reason !== 'no_records' && <Note title={outcome.title}><p>{outcome.text}</p></Note>}
+    {finished}
+    <div className="cols2">{limits}{notes}</div>
+  </>;
+  const live = ACTIVE_RUN_STATUSES.includes(run.status);
+  return <>
+    <StageLine stages={stages} />
+    {datasetError != null && <Problem title="Couldn’t load the report" error={datasetError} retry={retryDataset} />}
+    {run.status === 'succeeded' && outcome?.notable && run.exit_reason !== 'no_sources' && <Note title={outcome.title}><p>{outcome.text}</p></Note>}
+    <div className="split">
+      <div>
+        {live ? <RecentActivity runId={run.run_id} status={run.status} since={run.created_at} /> : <SourcePlan run={run} sent={sent} brief />}
+        {notes}
+      </div>
+      <div>
+        {said && <section><h2>What the server said</h2><pre className="code">{said}</pre><p className="hint">The Activity tab has each step up to the end.</p></section>}
+        {limits}
+        {run.status === 'building' && <section><h2>What the shed does</h2><ul className="bullets"><li>Writes each record from the pages.</li><li>Tests it, then asks the judges.</li><li>Removes duplicates and personal details.</li></ul></section>}
+      </div>
+    </div>
+  </>;
+}

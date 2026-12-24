@@ -146,9 +146,14 @@ export function route(method: string, url: string): [number, unknown] | null {
   if (pathname === '/api/crawl/usage') return [200, { llm: { calls: 214, total_tokens: 398_420, total_input_tokens: 352_100, total_output_tokens: 46_320 }, jobs: { running: 1, succeeded: 14, failed: 2, cancelled: 1 } }];
   if ((r = m(/^\/api\/crawl\/jobs\/([^/]+)\/events$/))) {
     const since = Number(new URL(url, 'http://x').searchParams.get('since') ?? 0);
-    return [200, { events: crawlEvents.slice(since), next_since: crawlEvents.length }];
+    const log = crawlJobs.find(j => j.job_id === r![1])?.status === 'failed' ? [] : crawlEvents;
+    return [200, { events: log.slice(since), next_since: log.length }];
   }
   if ((r = m(/^\/api\/crawl\/jobs\/([^/]+)\/cancel$/))) return [200, { cancelled: true }];
-  if ((r = m(/^\/api\/crawl\/jobs\/([^/]+)$/))) return [200, { ...crawlJob, job_id: r[1] }];
+  if ((r = m(/^\/api\/crawl\/jobs\/([^/]+)$/))) {
+    const row = crawlJobs.find(j => j.job_id === r![1]);
+    if (!row) return [404, { detail: 'Job not found' }];
+    return [200, { ...row, pages: row.status === 'failed' ? [] : crawlJob.pages, n_pages: row.status === 'failed' ? 0 : crawlJob.pages.length }];
+  }
   return null;
 }

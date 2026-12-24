@@ -1,177 +1,191 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { ChevronDown, ExternalLink, Keyboard } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import { ChevronDown, ExternalLink } from 'lucide-react';
 import { api, type PlanSourceOut, type RunOut } from '../../lib/api';
-import { groupSources } from '../../lib/runs';
-import { middleTruncate } from '../../lib/format';
-import { Button, CountUp, Empty, ErrorState, Kbd, Meter, Switch } from '../../components/ui';
+import { groupSources, originOf, sourceFlags, sourceName } from '../../lib/runs';
+import { formatDay, formatScore, plural } from '../../lib/format';
+import { Page, type Crumb } from '../../app/Page';
+import { Yard } from '../../scene/Art';
+import { wagonCrate } from '../../scene/crates';
+import { emptyWagons } from '../../scene/scenes';
+import { Bars } from '../../components/line';
+import { Button, Facts, LinkButton, Problem, Switch } from '../../components/ui';
+import { Score } from './SourcePlan';
 
+/** How long the train takes to drive off once it is sent. */
+const LEAVING_MS = 1900;
 const isUrl = (s: string) => /^https?:\/\//.test(s);
+const flip = (set: Set<string>, id: string, on = !set.has(id)) => { const next = new Set(set); if (on) next.add(id); else next.delete(id); return next; };
+const still = () => typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function ApprovalGate({ run, refetch, target }: { run: RunOut; refetch: () => void; target?: unknown }) {
+interface Props {
+  run: RunOut;
+  refetch: () => void;
+  /** Called when the train starts to drive off, so the page behind it holds still. */
+  onLeaving?: () => void;
+  target?: unknown;
+  page?: { crumbs: Crumb[]; meta: ReactNode };
+  tabs?: ReactNode;
+  problems?: ReactNode;
+  /** Another view of the run. The choice stays as it is while someone reads it. */
+  children?: ReactNode;
+}
+
+/** The held train: every source is a wagon. Leave it on the train or send it to the siding, then send the train. */
+export function ApprovalGate({ run, refetch, onLeaving, target, page, tabs, problems, children }: Props) {
+  const navigate = useNavigate();
+  const client = useQueryClient();
   const plan = run.plan;
-  const sources = plan?.sources ?? [];
-  const synthesis = plan?.synthesis_aspects ?? [];
+  const written = plan?.synthesis_aspects ?? [];
   const groups = useMemo(() => groupSources(plan), [plan]);
   const ordered = useMemo(() => groups.flatMap(g => g.sources), [groups]);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(sources.map(s => s.source_id)));
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [focused, setFocused] = useState<string | null>(ordered[0]?.source_id ?? null);
-  const [approveSynthesis, setApproveSynthesis] = useState(true);
+  const wagons = useMemo(() => ordered.map(s => ({ id: s.source_id, name: sourceName(s), records: s.estimated_yield })), [ordered]);
+  const [taken, setTaken] = useState<Set<string>>(() => new Set(ordered.map(s => s.source_id)));
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [at, setAt] = useState<string | null>(ordered[0]?.source_id ?? null);
+  const [hover, setHover] = useState<string | null>(null);
+  const [synthesis, setSynthesis] = useState(true);
   const [reason, setReason] = useState('');
-  const rows = useRef<Record<string, HTMLDivElement | null>>({});
-  const root = useRef<HTMLDivElement>(null);
+  const [leaving, setLeaving] = useState(false);
+  const rows = useRef<Record<string, HTMLTableRowElement | null>>({});
+  const desk = useRef<HTMLDivElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   const approve = useMutation({
-    mutationFn: () => api.approveRun(run.run_id, { approved_source_ids: [...selected], approve_synthesis: synthesis.length ? approveSynthesis : true, reason }),
-    onSuccess: refetch,
+    mutationFn: () => api.approveRun(run.run_id, { approved_source_ids: [...taken], approve_synthesis: written.length ? synthesis : true, reason }),
+    onSuccess: () => {
+      client.setQueryData(['run-sent', run.run_id], [...taken]);
+      void client.invalidateQueries({ queryKey: ['runs'] });
+      if (still()) return refetch();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      onLeaving?.(); setLeaving(true);
+      timer.current = setTimeout(refetch, LEAVING_MS);
+    },
   });
-  const cancel = useMutation({ mutationFn: () => api.cancelRun(run.run_id), onSuccess: refetch });
+  const cancel = useMutation({
+    mutationFn: (_then: 'stay' | 'edit') => api.cancelRun(run.run_id),
+    onSuccess: (_, then) => { void client.invalidateQueries({ queryKey: ['runs'] }); if (then === 'edit') { void client.invalidateQueries({ queryKey: ['run', run.run_id] }); navigate(`/runs/${run.run_id}/edit`); } else refetch(); },
+  });
 
-  const toggle = (set: Set<string>, id: string, on?: boolean) => { const next = new Set(set); if (on ?? !next.has(id)) next.add(id); else next.delete(id); return next; };
-
+  const reviewing = !children;
   useEffect(() => {
+    if (!reviewing) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.ctrlKey || e.metaKey || e.altKey || t?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(t?.tagName ?? '')) return;
-      if (t instanceof Node && t !== document.body && !root.current?.contains(t)) return;
+      if (t instanceof Node && t !== document.body && !desk.current?.contains(t)) return;
       if (!ordered.length) return;
-      const i = ordered.findIndex(s => s.source_id === focused);
-      const move = (n: number) => { const id = ordered[(n + ordered.length) % ordered.length].source_id; setFocused(id); rows.current[id]?.focus(); rows.current[id]?.scrollIntoView({ block: 'nearest' }); };
+      const i = ordered.findIndex(s => s.source_id === at);
+      const move = (n: number) => { const id = ordered[(n + ordered.length) % ordered.length].source_id; setAt(id); rows.current[id]?.focus(); rows.current[id]?.scrollIntoView?.({ block: 'nearest' }); };
       if (e.key === 'j') { e.preventDefault(); move(i + 1); }
       else if (e.key === 'k') { e.preventDefault(); move(i <= 0 ? ordered.length - 1 : i - 1); }
-      else if (focused && e.key === 'a') { e.preventDefault(); setSelected(s => toggle(s, focused, true)); }
-      else if (focused && e.key === 'x') { e.preventDefault(); setSelected(s => toggle(s, focused, false)); }
-      else if (focused && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (e.key === ' ') setSelected(s => toggle(s, focused)); else setExpanded(s => toggle(s, focused)); }
+      else if (at && e.key === 'a') { e.preventDefault(); setTaken(s => flip(s, at, true)); }
+      else if (at && e.key === 'x') { e.preventDefault(); setTaken(s => flip(s, at, false)); }
+      else if (at && e.key === ' ') { e.preventDefault(); setTaken(s => flip(s, at)); }
+      else if (at && e.key === 'Enter') { e.preventDefault(); setOpen(s => flip(s, at)); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [ordered, focused]);
+  }, [ordered, at, reviewing]);
 
-  const chosen = sources.filter(s => selected.has(s.source_id));
-  const yieldTotal = chosen.reduce((n, s) => n + (s.estimated_yield || 0), 0);
-  const licenseIssues = chosen.filter(s => !s.license_ok).length;
-  const nothing = chosen.length === 0 && !(synthesis.length && approveSynthesis);
-  const t = (target && typeof target === 'object' ? target : {}) as { records?: number | null; tokens?: number | null };
-  const targetRecords = typeof t.records === 'number' ? t.records : null;
-  const short = targetRecords != null ? targetRecords - yieldTotal : 0;
-  const planNotes = plan?.notes ?? [];
-  const busy = approve.isPending || cancel.isPending;
+  const busy = approve.isPending || leaving || cancel.isPending;
+  const cancelProblem = cancel.isError && <Problem title="Couldn’t cancel the run" error={cancel.error} />;
 
-  if (!sources.length && !synthesis.length) return <div className="stack">
-    {cancel.isError && <ErrorState title="Couldn’t cancel the run" error={cancel.error} />}
-    <Empty title="Discovery found nothing to approve" action={<Button variant="danger" onClick={() => cancel.mutate()} disabled={busy}>Cancel run</Button>}>Edit the spec to widen the search, then run it again.</Empty>
-  </div>;
+  if (!ordered.length && !written.length) return <Page {...page} full={reviewing} art={emptyWagons} height={420} title="Every wagon is empty"
+    lead="The search found nothing worth taking. Describe the topic more broadly, allow more licenses, or add links you already trust."
+    actions={<><Button kind="go" disabled={busy} onClick={() => cancel.mutate('edit')}>Cancel it and edit the plan</Button><Button kind="sky" disabled={busy} onClick={() => cancel.mutate('stay')}>{cancel.isPending ? 'Cancelling…' : 'Cancel this run'}</Button><LinkButton kind="sky" to="?view=activity">See what it searched</LinkButton></>}
+    extra={reviewing && <>{cancelProblem}{!!plan?.notes?.length && <ul className="hero__notes">{plan.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}</>}>
+    <div className="wrap stack">{tabs}{problems}{cancelProblem}{children}</div>
+  </Page>;
 
-  return <div className="gate" ref={root}>
-    <div className="gate__list">
-      <div className="gate__head">
-        <p className="gate__count">{sources.length} {sources.length === 1 ? 'source' : 'sources'} across {groups.length} {groups.length === 1 ? 'topic' : 'topics'}. Skip any you don’t want gathered.</p>
-        <details className="gate__help">
-          <summary aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Keyboard size={16} /></summary>
-          <dl className="gate__keys">
-            <dt><Kbd>J</Kbd><Kbd>K</Kbd></dt><dd>Move between sources</dd>
-            <dt><Kbd>space</Kbd></dt><dd>Include or skip</dd>
-            <dt><Kbd>A</Kbd><Kbd>X</Kbd></dt><dd>Include, skip</dd>
-            <dt><Kbd>enter</Kbd></dt><dd>Show details</dd>
-          </dl>
-        </details>
-      </div>
-      {planNotes.length > 0 && <section className="gate__notes" aria-label="Notes from discovery">
-        <h3 className="gate__notes-title">Notes from discovery</h3>
-        <ul>{planNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>
-      </section>}
-      {groups.map(({ aspect, sources: list }) => {
-        const on = list.filter(s => selected.has(s.source_id)).length;
-        return <section key={aspect.aspect_id} className="aspect-group card" aria-label={aspect.topic}>
-          <header className="aspect-group__head">
-            <div className="aspect-group__titles">
-              <h3 className="aspect-group__title">{aspect.topic}</h3>
-              {aspect.rationale && <p className="muted aspect-group__why">{aspect.rationale}</p>}
-              {!!aspect.keywords?.length && <div className="aspect-group__keys">{aspect.keywords.map(k => <span key={k} className="keyword">{k}</span>)}</div>}
-            </div>
-            <div className="aspect-group__count">
-              <span className="num faint">{on} of {list.length}</span>
-              <Button size="s" onClick={() => setSelected(s => { const n = new Set(s); const all = on === list.length; list.forEach(x => (all ? n.delete(x.source_id) : n.add(x.source_id))); return n; })}>{on === list.length ? 'Skip all' : 'Include all'}</Button>
-            </div>
-          </header>
-          {list.map(s => <SourceRow key={s.source_id} source={s} on={selected.has(s.source_id)} open={expanded.has(s.source_id)} focused={focused === s.source_id}
-            rowRef={el => { rows.current[s.source_id] = el; }}
-            onFocus={() => setFocused(s.source_id)}
-            onToggle={() => setSelected(x => toggle(x, s.source_id))}
-            onExpand={() => setExpanded(x => toggle(x, s.source_id))} />)}
-        </section>;
-      })}
-    </div>
+  const chosen = ordered.filter(s => taken.has(s.source_id));
+  const likely = chosen.reduce((n, s) => n + (s.estimated_yield || 0), 0);
+  const check = chosen.filter(s => !s.license_ok).length;
+  const writes = written.length > 0 && synthesis;
+  const nothing = !chosen.length && !writes;
+  const goal = (target && typeof target === 'object' ? target : {}) as { records?: number | null; tokens?: number | null };
+  const records = typeof goal.records === 'number' ? goal.records : null;
+  const short = records != null ? records - likely : 0;
+  const crate = wagonCrate(wagons);
+  const send = approve.isPending || leaving ? 'Sending the train…' : chosen.length ? `Send the train with ${plural(chosen.length, 'source')}` : writes ? 'Send it with model-written records only' : 'Choose a source first';
 
-    <aside className="decision card" aria-label="Approval decision">
-      <h2 className="sr-only">Your decision</h2>
-      <p className="decision__label">Estimated records</p>
-      <p className="big-number big-number--m decision__number"><CountUp value={yieldTotal} /></p>
-      {targetRecords != null ? <p className={short > 0 ? 'decision__target decision__target--short' : 'decision__target'}>
-        {short > 0
-          ? <>About <strong className="num">{short.toLocaleString()}</strong> short of your target of {targetRecords.toLocaleString()}{synthesis.length > 0 && approveSynthesis ? '. Synthesis can make up some of the gap.' : '.'}</>
-          : <>Covers your target of <strong className="num">{targetRecords.toLocaleString()}</strong> records.</>}
-      </p> : typeof t.tokens === 'number' ? <p className="decision__target">Your target is {t.tokens.toLocaleString()} tokens; estimates here are in records.</p> : null}
-      <div className="decision__bar" aria-hidden="true">
-        {chosen.map(s => <span key={s.source_id} style={{ flexGrow: Math.max(1, s.estimated_yield) }} />)}
-        {synthesis.length > 0 && approveSynthesis && <span className="decision__bar-synth" title="Synthesis, not estimated" />}
-      </div>
-      <p className="decision__summary"><strong>{chosen.length} of {sources.length}</strong> sources{synthesis.length > 0 && approveSynthesis && <>, plus <strong className="human-text">synthesis</strong> for {synthesis.length} {synthesis.length === 1 ? 'aspect' : 'aspects'}</>}</p>
-      {licenseIssues > 0 && <p className="decision__warn">{licenseIssues} included {licenseIssues === 1 ? 'source fails' : 'sources fail'} the license check.</p>}
-      {synthesis.length > 0 && <div className="decision__synth">
-        <Switch tone="human" checked={approveSynthesis} onChange={setApproveSynthesis} title={`Generate synthetic records for ${synthesis.length} ${synthesis.length === 1 ? 'aspect' : 'aspects'}`} description="Covers topics the sources can’t, using the generator models in the spec." />
-        <ul className="decision__synth-list">{synthesis.map(a => <li key={a.aspect_id}>{a.topic}</li>)}</ul>
+  return <Page {...page} sky="yard" height={470} title={ordered.length ? 'Which wagons should go?' : 'No outside sources to choose from'}
+    lead={leaving ? 'The signal is green. Your train is on its way.' : ordered.length ? `One crate is ${plural(crate, 'record')}. Switch a source off and its wagon rolls to the siding.` : 'The model can write all of these records itself, if you let it.'}
+    art={<Yard wagons={wagons} taken={taken} hover={hover ?? null} onHover={setHover} light={leaving ? 'green' : 'red'} leaving={leaving} />}>
+    <div className="wrap stack">{tabs}{problems}{cancelProblem}
+      {children ?? <div className="desk" ref={desk}>
+        <div>
+          <table className="table pick">
+            <thead><tr><th scope="col"><span className="sr-only">Take it</span></th><th scope="col">Source</th><th scope="col" className="hide-s">License</th><th scope="col" className="hide-s">Published</th><th scope="col" className="hide-s">On topic</th><th scope="col" className="r">Records</th><th scope="col"><span className="sr-only">Details</span></th></tr></thead>
+            {groups.map(({ aspect, sources }) => {
+              const all = sources.every(s => taken.has(s.source_id));
+              return <tbody key={aspect.aspect_id}>
+                <tr className="topic"><th colSpan={5} scope="colgroup"><b>{aspect.topic}</b>{aspect.rationale && <span>{aspect.rationale}</span>}{!!aspect.keywords?.length && <small>Searched for {aspect.keywords.join(', ')}</small>}</th>
+                  <td colSpan={2} className="end"><button type="button" className="link" aria-label={`${all ? 'Leave' : 'Take'} all of ${aspect.topic}`} onClick={() => setTaken(t => { const n = new Set(t); sources.forEach(s => (all ? n.delete(s.source_id) : n.add(s.source_id))); return n; })}>{all ? 'Leave all' : 'Take all'}</button></td></tr>
+                {sources.map(s => <SourceRow key={s.source_id} source={s} on={taken.has(s.source_id)} open={open.has(s.source_id)} at={at === s.source_id} lit={hover === s.source_id}
+                  rowRef={el => { rows.current[s.source_id] = el; }} onHover={setHover} onAt={() => setAt(s.source_id)}
+                  onTake={() => setTaken(t => flip(t, s.source_id))} onOpen={() => setOpen(o => flip(o, s.source_id))} />)}
+              </tbody>;
+            })}
+            {written.length > 0 && <tbody>
+              <tr className="topic"><th colSpan={7} scope="colgroup"><b>Written by the model</b><span>For what the sources rarely cover.</span></th></tr>
+              <tr className={synthesis ? 'source' : 'source source--off'} onClick={e => { if (!(e.target as HTMLElement).closest('button')) setSynthesis(!synthesis); }}>
+                <td><Switch checked={synthesis} onChange={setSynthesis} label="Take model-written records" /></td>
+                <td><b>{written.map(a => a.topic).join(', ')}</b><small>Written by the generator models in your job spec</small></td>
+                <td className="hide-s" /><td className="hide-s" /><td className="hide-s" /><td className="r dim">Not counted</td><td />
+              </tr>
+            </tbody>}
+          </table>
+          <div className="cols2 under"><SearchNotes notes={plan?.notes} />
+            {ordered.length > 0 && <section><h2>Quicker with the keyboard</h2><p className="keys"><kbd>J</kbd><kbd>K</kbd> move <kbd>Space</kbd> take or leave <kbd>A</kbd> take <kbd>X</kbd> leave <kbd>Enter</kbd> details</p></section>}
+          </div>
+        </div>
+
+        <aside className="ticket" aria-label="This train">
+          <h2>This train</h2>
+          <p className="ticket__total"><b>{likely.toLocaleString()}</b> records likely</p>
+          {records != null && <div className="goal" aria-hidden="true"><i style={{ width: `${Math.min(100, (likely / Math.max(1, records)) * 50)}%` }} /><span>Target {records.toLocaleString()}</span></div>}
+          <p className="hint" aria-live="polite">{nothing ? 'Nothing chosen yet.' : records == null ? (typeof goal.tokens === 'number' ? `Your target is ${goal.tokens.toLocaleString()} tokens. This estimate is in records.` : `${chosen.length} of ${plural(ordered.length, 'source')} chosen.`)
+            : short > 0 ? `${short.toLocaleString()} short of your target of ${records.toLocaleString()}.${writes ? ' Model-written records can fill some of the gap.' : ''}` : `Enough for your target of ${records.toLocaleString()}.`}</p>
+          {check > 0 && <p className="ticket__warn">{plural(check, 'source')} on this train {check === 1 ? 'needs its' : 'need their'} license checked.</p>}
+          <div className="field"><label htmlFor="approval-reason">Note for later</label><textarea id="approval-reason" rows={2} placeholder="Why you chose these" value={reason} onChange={e => setReason(e.target.value)} /></div>
+          {approve.isError && <Problem title="The train didn’t leave" error={approve.error} />}
+          <Button kind="go" big disabled={busy || nothing} onClick={() => approve.mutate()}>{send}</Button>
+          <Button kind="red" disabled={busy} onClick={() => cancel.mutate('stay')}>{cancel.isPending ? 'Cancelling…' : 'Cancel this run'}</Button>
+          <p className="hint">Gathering isn’t priced ahead. Your limits still apply.</p>
+        </aside>
       </div>}
-      <div className="field">
-        <label className="field__label" htmlFor="approval-reason">Note for the record</label>
-        <textarea id="approval-reason" className="input" rows={3} placeholder="Optional. Saved with the approval." value={reason} onChange={e => setReason(e.target.value)} />
-      </div>
-      {approve.isError && <ErrorState title="Approval didn’t go through" error={approve.error} />}
-      {cancel.isError && <ErrorState title="Couldn’t cancel the run" error={cancel.error} />}
-      <Button variant="primary" size="l" className="decision__go" disabled={busy || nothing} onClick={() => approve.mutate()}>
-        {approve.isPending ? 'Approving…' : chosen.length === 0 ? 'Approve synthesis only' : `Approve ${chosen.length} ${chosen.length === 1 ? 'source' : 'sources'}`}
-      </Button>
-      <Button variant="ghost" className="decision__cancel" disabled={busy} onClick={() => cancel.mutate()}>{cancel.isPending ? 'Cancelling…' : 'Cancel this run'}</Button>
-      <p className="faint decision__fine">Gathering cost isn’t estimated. The spec’s token and cost ceilings still apply.</p>
-    </aside>
-  </div>;
+    </div>
+  </Page>;
 }
 
-function SourceRow({ source: s, on, open, focused, rowRef, onFocus, onToggle, onExpand }: { source: PlanSourceOut; on: boolean; open: boolean; focused: boolean; rowRef: (el: HTMLDivElement | null) => void; onFocus: () => void; onToggle: () => void; onExpand: () => void }) {
-  const name = s.title || s.locator;
-  return <div className={`source${on ? '' : ' source--off'}${focused ? ' source--focus' : ''}${open ? ' source--open' : ''}`}>
-    <div className="source__row" ref={rowRef} tabIndex={0} onFocus={onFocus} onClick={onToggle} role="group" aria-label={name}>
-      <span onClick={e => e.stopPropagation()} className="source__check"><input type="checkbox" checked={on} onChange={onToggle} aria-label={`Include ${name}`} /></span>
-      <span className="source__id">
-        <span className="source__title">{name}</span>
-        <span className="source__loc"><span className="tag">{s.channel}</span><span className="data" title={s.locator}>{middleTruncate(s.locator, 64)}</span></span>
-        {/* Only problems get a flag; a clean license and a recent date are the expected case. */}
-        {(!s.license_ok || !s.freshness_ok) && <span className="source__checks">
-          {!s.license_ok && <span className="flag flag--bad" title={s.license ? `License: ${s.license}` : 'License unknown'}>{s.license ? `${s.license}, check the license` : 'License unknown'}</span>}
-          {!s.freshness_ok && <span className="flag flag--warn" title={s.published ? `Published ${s.published}` : undefined}>{s.published ? `Old, from ${s.published.slice(0, 4)}` : 'May be out of date'}</span>}
-        </span>}
-      </span>
-      <span className="source__meters">
-        <Meter value={s.score} label="relevance" />
-      </span>
-      <span className="r num source__yield">{s.estimated_yield.toLocaleString()}</span>
-      <button type="button" className="source__more" aria-expanded={open} aria-label={`Details for ${name}`} onClick={e => { e.stopPropagation(); onExpand(); }}><ChevronDown size={16} /></button>
-    </div>
-    {open && <div className="source__detail">
-      <blockquote className="source__snippet">{s.snippet || 'No snippet was captured for this source.'}</blockquote>
-      <div className="source__scores">
-        <Meter value={s.score} label="relevance" />
-        <Meter value={s.shape_match} label="fits the record shape" />
-        <Meter value={s.quality} label="quality" />
-      </div>
-      <dl className="kv">
-        <dt>Found via</dt><dd>{s.discovered_via || '—'}</dd>
-        <dt>License</dt><dd>{s.license || 'unknown'}</dd>
-        {s.published && <><dt>Published</dt><dd>{s.published}</dd></>}
-        {s.notes && <><dt>Notes</dt><dd>{s.notes}</dd></>}
-        <dt>Locator</dt><dd className="data">{isUrl(s.locator) ? <a href={s.locator} target="_blank" rel="noreferrer noopener" className="ext">{s.locator}<ExternalLink size={12} /></a> : s.locator}</dd>
-      </dl>
-    </div>}
-  </div>;
+function SearchNotes({ notes }: { notes?: string[] | null }) {
+  if (!notes?.length) return null;
+  return <section><h2>Notes from the search</h2><ul className="bullets">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul></section>;
+}
+
+function SourceRow({ source: s, on, open, at, lit, rowRef, onHover, onAt, onTake, onOpen }: { source: PlanSourceOut; on: boolean; open: boolean; at: boolean; lit: boolean; rowRef: (el: HTMLTableRowElement | null) => void; onHover: (id: string | null) => void; onAt: () => void; onTake: () => void; onOpen: () => void }) {
+  const name = sourceName(s);
+  return <Fragment>
+    <tr ref={rowRef} tabIndex={0} aria-label={name} className={`source${on ? '' : ' source--off'}${at ? ' source--at' : ''}${lit ? ' source--lit' : ''}`}
+      onFocus={onAt} onMouseEnter={() => onHover(s.source_id)} onMouseLeave={() => onHover(null)} onClick={e => { onAt(); if (!(e.target as HTMLElement).closest('button')) onOpen(); }}>
+      <td><Switch checked={on} onChange={onTake} label={`Take ${name}`} /></td>
+      <td><b className="break">{name}</b><small className="break">{originOf(s)}</small>{sourceFlags(s).map(f => <em key={f}>{f}</em>)}</td>
+      <td className="hide-s">{s.license || 'Unknown'}</td>
+      <td className="hide-s">{s.published ? formatDay(s.published) : 'Not given'}</td>
+      <td className="hide-s"><Score value={s.score} label="on topic" /></td>
+      <td className="r"><b>{s.estimated_yield.toLocaleString()}</b></td>
+      <td className="end"><button type="button" className="twist" aria-expanded={open} aria-label={`Details of ${name}`} onClick={onOpen}><ChevronDown size={20} /></button></td>
+    </tr>
+    {open && <tr className="steps"><td /><td colSpan={6}><div className="more">
+      <blockquote>{s.snippet ? `“${s.snippet}”` : 'No sample text was kept for this source.'}</blockquote>
+      <Bars rows={([['On topic', s.score], ['Fits your records', s.shape_match], ['Quality', s.quality]] as const).map(([label, v]) => ({ id: label, label, value: v ?? 0, of: 1, shown: formatScore(v) }))} />
+      <Facts rows={[
+        ['Found by', s.discovered_via || 'Not recorded'], ['License', s.license || 'Unknown'], !!s.notes && ['Notes', s.notes],
+        ['Address', isUrl(s.locator) ? <a key="a" href={s.locator} target="_blank" rel="noreferrer noopener" className="ext break">{s.locator}<ExternalLink size={14} aria-hidden="true" /></a> : <span key="a" className="break">{s.locator}</span>],
+      ]} />
+    </div></td></tr>}
+  </Fragment>;
 }
