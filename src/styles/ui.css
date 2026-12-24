@@ -99,7 +99,9 @@ input[type=range] { width: 100%; height: 36px; accent-color: var(--on); }
 .table .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .table .r + :not(.r) { padding-left: 18px; }
 .table .end { text-align: right; }
-.scroll-x { overflow-x: auto; }
+.scroll-x { overflow-x: auto; position: relative; }
+.scroll-x > .table td:first-child { min-width: 160px; }
+.scroll-x > .log td:first-child { min-width: 0; }
 .twist { width: 36px; height: 36px; border-radius: 8px; display: inline-grid; place-items: center; }
 .twist:hover { background: var(--quiet); }
 .twist[aria-expanded=true] svg { transform: rotate(180deg); }

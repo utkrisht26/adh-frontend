@@ -4,7 +4,7 @@ The operator console for [Dataset Harness](https://github.com/utkrisht26/Dataset
 write a job spec, approve the sources discovery finds, watch the run, and read the dataset
 report. React + TypeScript + Vite, talking to the backend's `adh serve` API.
 
-See [DESIGN.md](DESIGN.md) for the design system (Assay: vials, the sieve, Geist type, spring motion).
+See [DESIGN.md](DESIGN.md) for the design system (Night train: a run is a train, its sources are wagons and its records are crates).
 
 ## Development
 
@@ -29,11 +29,13 @@ CI (`.github/workflows/ci.yml`) runs lint, type check, tests and build on every 
 
 ```
 src/
-  app/Shell.tsx          top bar, health, theme, auth banner
-  components/            ui primitives, the rack of vials (Rack.tsx) and the sieve (Sieve.tsx)
+  app/                   the header (Shell.tsx) and the frame every page uses (Page.tsx)
+  components/            buttons, fields and notes (ui.tsx); stops, crates and limits (line.tsx)
+  scene/                 the drawings: parts (kit.ts), whole scenes (scenes.ts), and React around them (Art.tsx)
   lib/                   API client and generated types, pipeline and format helpers
   surfaces/              one folder per area: runs, datasets, crawl, jobspec, settings
-  styles/                tokens, base, ui, shell, surfaces
+  styles/                tokens, base, ui, site (header, scenes, map), pages
+  assets/fonts/          Barlow, served by the app itself (SIL Open Font License)
 mock/                    demo API used by dev:mock and the tests
 ```
 
@@ -46,5 +48,5 @@ TestClient, with offline doubles. From the backend checkout:
 ADH_FRONTEND_DIST=../adh-frontend/dist uv run pytest tests/test_spec_builder_browser.py -o addopts='' -q
 ```
 
-Install Playwright Chromium first. Set `ADH_BROWSER_ARTIFACTS` to keep light and dark
+Those tests look for the wording of the form, so change them together with it. Install Playwright Chromium first. Set `ADH_BROWSER_ARTIFACTS` to keep light and dark
 screenshots at 320, 768, 1024 and 1440 pixels.

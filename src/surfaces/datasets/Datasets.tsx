@@ -42,7 +42,7 @@ export function Datasets() {
   const more = coming === 1 ? 'one more' : `${coming} more`;
   const lead = !here.length ? `${coming === 1 ? 'One is' : `${coming} are`} on the way.` : `${plural(total, 'record')}${coming ? `, and ${more} on the way` : ''}.`;
 
-  return <Page art={goodsStation(cratesFor(total, crate), coming > 0)} title={title} lead={lead}>
+  return <Page sky="station" art={goodsStation(cratesFor(total, crate), coming > 0)} title={title} lead={lead}>
     {runs.isError && <div className="wrap"><Problem title="Couldn’t refresh your datasets" error={runs.error} retry={() => void runs.refetch()} /></div>}
     <div className="wrap shelf">
       <nav aria-label="Datasets">

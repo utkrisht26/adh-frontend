@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, type RunOut } from '../../lib/api';
@@ -27,16 +27,16 @@ const RUNS: Crumb = { label: 'Runs', to: '/runs' };
 
 export function RunPage() {
   const { runId = '' } = useParams();
-  // While an approved train drives off, polling waits, so the page doesn't change under it.
-  const leaving = useRef(false);
+  // While an approved train drives off, the page keeps showing the run as it was, whatever a poll brings.
+  const [leaving, setLeaving] = useState<RunOut | null>(null);
   const query = useQuery({
     queryKey: ['run', runId],
     queryFn: () => api.getRun(runId),
-    refetchInterval: q => (!leaving.current && q.state.data && ACTIVE_RUN_STATUSES.includes(q.state.data.status) ? 2000 : false),
+    refetchInterval: q => (q.state.data && ACTIVE_RUN_STATUSES.includes(q.state.data.status) ? 2000 : false),
   });
   if (query.isPending) return <LoadingPage crumbs={[RUNS]} />;
   if (!query.data) return <FailedPage title="Couldn’t load this run" gone="The line ends here" error={query.error} retry={() => void query.refetch()} crumbs={[RUNS]} back={{ label: 'Back to your runs', to: '/runs' }} />;
-  return <RunView key={query.data.run_id} run={query.data} refetch={() => { leaving.current = false; void query.refetch(); }} onLeaving={() => { leaving.current = true; }} refreshError={query.isError ? query.error : null} />;
+  return <RunView key={query.data.run_id} run={leaving?.run_id === query.data.run_id ? leaving : query.data} refetch={() => { setLeaving(null); void query.refetch(); }} onLeaving={() => setLeaving(query.data)} refreshError={query.isError ? query.error : null} />;
 }
 
 interface Hero { art: Scene | ReactNode; height: number; title: string; lead: ReactNode; actions?: ReactNode; under?: ReactNode }

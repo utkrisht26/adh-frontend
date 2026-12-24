@@ -115,6 +115,7 @@
 @media (max-width: 1240px) {
   .hero:not(.hero--full) { padding-bottom: 130px; }
   .hero--bare:not(.hero--full), .hero--yard:not(.hero--full) { padding-bottom: 24px; }
+  .hero--station:not(.hero--full) { padding-bottom: 205px; }
   .map, .boards { --lane-from: 220px; --lane-to: 160px; }
   .lane__who { width: 205px; }
   .boards b { padding: 5px 11px; font-size: 15px; }
@@ -125,9 +126,9 @@
 }
 @media (max-width: 900px) {
   .hero { padding-top: 76px; }
-  .hero:not(.hero--full) { padding-bottom: 175px; min-height: 0; }
+  .hero:not(.hero--full) { padding-bottom: 205px; min-height: 0; }
   .hero--bare:not(.hero--full) { padding-bottom: 60px; }
-  .hero--yard:not(.hero--full) { padding-bottom: 260px; }
+  .hero--yard:not(.hero--full) { padding-bottom: 285px; }
   .hero--full { padding: 110px 0 300px; }
   .hero h1 { font-size: 34px; }
   .hero--full h1 { font-size: 42px; }

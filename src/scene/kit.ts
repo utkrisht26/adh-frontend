@@ -77,7 +77,7 @@ export const flakes = (W: number, y = 90) => {
   const small = W <= NARROW;
   const x0 = small ? 0 : Math.max(700, (W - 1360) / 2 + 700);
   const top = small ? 300 : y;
-  return `<g fill="#fff">${each(range(18), i => `<circle class="fl" style="animation-delay:${-(i * 0.83) % 7}s;animation-duration:${6 + (i % 4)}s" cx="${x0 + ((i * 131 + 23) % Math.max(200, W - x0 - 20))}" cy="${top + ((i * 47) % 130)}" r="${2 + (i % 3) * 0.7}"/>`)}</g>`;
+  return `<g fill="#fff">${each(range(18), i => `<circle class="fl" style="animation-delay:${-(i * 0.83) % 7}s;animation-duration:${6 + (i % 4)}s" cx="${small ? Math.round(((i * 0.618) % 1) * W) : x0 + ((i * 131 + 23) % Math.max(200, W - x0 - 20))}" cy="${top + ((i * 47) % 130)}" r="${2 + (i % 3) * 0.7}"/>`)}</g>`;
 };
 
 /** A long goods station with `n` crates on its platform. */

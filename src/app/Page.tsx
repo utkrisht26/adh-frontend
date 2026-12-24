@@ -28,7 +28,7 @@ interface PageProps {
   under?: ReactNode;
   className?: string;
   /** How much room the picture needs under the words on a narrow window. */
-  sky?: 'bare' | 'yard';
+  sky?: 'bare' | 'yard' | 'station';
 }
 
 const isScene = (art: PageProps['art']): art is Scene => !!art && typeof art === 'object' && 'draw' in art;
