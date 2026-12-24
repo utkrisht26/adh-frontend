@@ -70,7 +70,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   const online = !health.isError && health.data?.status === 'ok';
-  const [lamp, word] = health.isPending ? ['idle', 'Connecting'] : !online ? ['red', 'Server offline'] : keyNeeded ? ['amber', 'Key needed'] : browser ? ['amber', 'Online, no browser'] : ['green', 'Server online'];
+  const [lamp, word] = health.isPending ? ['idle', 'Connecting'] : keyNeeded ? ['amber', 'Key needed'] : !online ? ['red', 'Server offline'] : browser ? ['amber', 'Online, no browser'] : ['green', 'Server online'];
   const onForm = FORMS.test(pathname);
   const onSettings = pathname === '/settings';
   const value = useMemo(() => ({ theme, setTheme, notices: ((keyNeeded && onForm) || browser) && <>
