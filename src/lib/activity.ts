@@ -28,15 +28,19 @@ export interface ActivityLine {
 const FINISH = /\.(completed|failed)$/;
 const SUFFIX = /\.(started|completed|failed)$/;
 
-const PHASES: Record<string, string> = { discovery: 'Discovery', planning: 'Planning', acquisition: 'Gathering', build: 'Dataset build', run: 'Run' };
+const PHASES: Record<string, string> = { discovery: 'Discovery', planning: 'Planning', acquisition: 'Gathering', build: 'Building', run: 'Run' };
+/** Phases under the names the five stages use on screen. */
+const STAGES: Record<string, string> = { discovery: 'Discover', planning: 'Plan', acquisition: 'Gather', build: 'Build', run: 'Run' };
+const TOOLS: Record<string, string> = { web_search: 'Searched the web', fetch_page: 'Opened a page', submit_search_plan: 'Wrote the source plan' };
+const TOOLS_MANY: Record<string, string> = { fetch_page: 'Opened pages' };
 const NAMES: Record<string, string> = {
   'run.created': 'Run created',
   phase: '', // filled per phase below
-  worker: 'Discovery worker',
-  agent: 'Research agent',
+  worker: 'Search worker',
+  agent: 'Search agent',
   search_plan: 'Search plan',
-  model: 'Model call',
-  'research.batch.completed': 'Research round',
+  model: 'Asked the model',
+  'research.batch.completed': 'Finished a round of research',
   'guard.review_pending': 'Paused for a self-check',
   'guard.no_progress': 'Research stopped making progress',
 };
@@ -54,11 +58,14 @@ function labelOf(e: TelemetryEvent, count: number): string {
   const base = e.event.startsWith('model.') ? 'model' : e.event.replace(SUFFIX, '');
   if (e.event === 'run.status_changed') {
     const to = typeof e.attributes?.to === 'string' ? statusLabel(e.attributes.to).toLowerCase() : null;
-    return to ? `Now ${to}` : 'Status changed';
+    return to === 'needs review' ? 'Stopped at the signal for you' : to ? `Now ${to}` : 'Status changed';
   }
   let name: string;
   if (base === 'phase') name = PHASES[e.phase] ?? humanTool(e.phase);
-  else if (base === 'tool') name = humanTool(typeof e.attributes?.tool === 'string' ? e.attributes.tool : 'tool');
+  else if (base === 'tool') {
+    const tool = typeof e.attributes?.tool === 'string' ? e.attributes.tool : 'tool';
+    name = (count > 1 && TOOLS_MANY[tool]) || TOOLS[tool] || humanTool(tool);
+  }
   else name = NAMES[e.event] ?? NAMES[base] ?? humanTool(base.replaceAll('.', ' '));
   if (count > 1) return name;
   if (/\.failed$/.test(e.event)) return `${name} failed`;
@@ -104,6 +111,7 @@ export const lineTone = (l: ActivityLine) => (l.failed > 0 ? 'bad' : l.running ?
 
 export function lineMeta(l: ActivityLine): string {
   const parts: string[] = [];
+  if (l.count > 1) parts.push(`${l.count.toLocaleString()} times`);
   if (l.failed) parts.push(l.count > 1 ? `${l.failed} failed` : l.events[l.events.length - 1].status);
   if (l.running) parts.push('running');
   if (l.durationMs != null) parts.push(formatMs(l.durationMs));
@@ -117,3 +125,5 @@ export function formatMs(ms: number): string {
   const m = Math.floor(s / 60);
   return `${m} min ${Math.round(s % 60)} s`;
 }
+
+export const stageName = (phase: string) => STAGES[phase] ?? humanTool(phase);

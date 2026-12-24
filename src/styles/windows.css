@@ -1,0 +1,287 @@
+/*
+ * Every window size, in one place. From 1200 px up the pages are as the other files say; each step down changes them once more.
+ * The same markup serves all sizes. Two things differ in the script as well, by the same numbers (lib/window.ts):
+ * below 900 px the main action moves to a bar at the bottom, and what opens further down the page is scrolled to.
+ */
+.only-phone, .only-stacked { display: none !important; }
+.has-send .send-bar { position: sticky; bottom: 0; z-index: 4; display: flex; gap: 14px; align-items: center; justify-content: space-between; margin-top: 24px; padding: 12px var(--side) calc(12px + env(safe-area-inset-bottom)); background: var(--field); border-top: 1.5px solid var(--line); box-shadow: 0 -10px 24px #0b2a6b1f; }
+.send-bar p { line-height: 1.25; }
+.send-bar b { display: block; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.send-bar .is-bad { color: var(--red); font-size: 17px; }
+.send-bar span { display: block; font-size: 14px; color: var(--soft); }
+.send-bar .btn { min-height: 50px; white-space: normal; }
+
+/* the words under a report's sidings need a line more while its columns are narrow */
+@media (max-width: 1340px) {
+  .losses--hero { min-height: 150px; }
+}
+
+/* 1199 and down, a small laptop: the drawing sits under the words, side columns narrow, three panes become two */
+@media (max-width: 1199px) {
+  :root { --side: 32px; }
+  .hero { --room: var(--room-l); min-height: 0; padding-bottom: calc(14px + var(--room)); }
+  .hero--full { min-height: clamp(560px, 100vh, 840px); }
+  .top nav { margin-right: auto; }
+  .logo { margin-right: 12px; }
+  .map, .boards { --lane-from: 236px; --lane-to: 132px; }
+  .lane__who { width: 226px; }
+  .limits li { grid-template-columns: 96px 1fr minmax(86px, auto) 58px; gap: 8px; }
+  .desk { grid-template-columns: minmax(0, 1fr) 290px; gap: 36px; }
+  .ticket { padding: 18px 18px 20px; }
+  .split { gap: 32px 40px; }
+  .cols3, .detail .cols3 { gap: 28px 36px; }
+  .tabs, .tabs__list { gap: 22px; }
+  .shelf { grid-template-columns: 240px minmax(0, 1fr); gap: 36px; }
+  .crawl-form { gap: 36px 44px; }
+
+  /* the parts of the plan become a row that stays on top */
+  .plan { grid-template-columns: minmax(0, 1fr) 280px; gap: 26px 36px; }
+  .secs { grid-column: 1 / -1; top: 0; z-index: 3; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; background: var(--snow); padding: 10px 0; margin-block: -10px 0; }
+  .secs button { width: auto; flex: none; padding: 9px 14px 9px 36px; border-radius: 10px; background: var(--quiet); }
+  .secs button::before { display: none; }
+  .secs button:focus-visible { outline-offset: -3px; }
+  .secs i { left: 11px; top: 12px; width: 15px; height: 15px; border-width: 3.5px; }
+  .secs b { display: inline; font-size: 15px; }
+  .secs small { display: none; }
+  .secs .is-bad small { display: inline; margin-left: 6px; }
+  .secs .is-here, .secs .is-here:hover b { background: var(--ink); color: var(--snow); }
+  .secs .is-here small { color: inherit; }
+  .form section { scroll-margin-top: 76px; }
+  .plan .ticket { top: 76px; }
+
+  .panes { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); grid-template-areas: "kept read" "calls read"; grid-template-rows: auto 1fr; align-items: start; }
+  .pane { border: 0; }
+  .pane--kept { grid-area: kept; }
+  .pane--calls { grid-area: calls; margin-top: 24px; }
+  .reader { grid-area: read; padding-left: 28px; border-left: 1px solid var(--line); }
+
+  /* the sidings of a report become columns of numbers with their crates */
+  .losses--hero { max-width: 1440px; min-height: 0; margin: 0 auto; padding: 22px var(--side) 0; }
+  .losses--hero > ol { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 18px; }
+  .losses--hero > ol > li { position: static; width: auto; padding: 0; }
+  .losses--hero > p { position: static; width: auto; margin-top: 16px; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+  .losses .crates { display: grid; margin-top: 8px; }
+  .sidings__track { display: none; }
+  .split .srcs :is(td, th):nth-child(3) { display: none; }
+}
+
+/* 899 and down, a tablet: one column, each run's name above its own track, the main action at the bottom */
+@media (max-width: 899px) {
+  :root { --side: 24px; }
+  .hero { --room: var(--room-m); }
+  .btn { min-height: 44px; }
+  .seg button { min-height: 40px; }
+  .chip, .chip--pair > button { min-height: 42px; }
+  .chip--pair > button + button { width: 40px; }
+  .link { min-height: 44px; }
+  .twist, .icon-btn { width: 44px; height: 44px; }
+  .switch { height: 44px; }
+  .find { height: 46px; }
+  .note__close { width: 40px; height: 40px; margin: -8px -8px -8px 0; }
+  .cmd button { min-height: 42px; }
+  .field :is(input:not([type=range]):not([type=checkbox]):not([type=file]), select, textarea), .find input { font-size: 16px; }
+  .chip-input button { width: 38px; height: 38px; }
+  .field .chip-input input:not([type=range]):not([type=checkbox]):not([type=file]) { min-height: 38px; }
+  .top .wrap { gap: 6px; }
+  .top nav a { padding: 0 11px; }
+  .top nav a::after { left: 11px; right: 11px; }
+  .server { padding: 0 9px; }
+  .hero--full { padding-top: 128px; }
+  .hero--full h1 { font-size: 50px; }
+  .tally { position: static; margin-top: 16px; }
+
+  .map, .boards { --lane-from: 0px; --lane-to: 0px; }
+  .boards b { font-size: 15px; padding: 4px 10px; }
+  .map { isolation: isolate; }
+  .strips { z-index: -1; }
+  .lane { height: 142px; align-items: flex-start; gap: 14px; padding-top: 12px; }
+  .lane + .lane { margin-top: 6px; }
+  .lane__who { width: auto; flex: 1; padding: 0; }
+  .lane .btn { margin: 0; }
+  .lane .btn:not(.btn--go) { background: var(--snow); box-shadow: inset 0 0 0 1.5px var(--knob); }
+  .map .sk { background: var(--knob); opacity: .5; }
+
+  /* what a row can do without: how far a run got and when it ended, a crawl's first page (now under the site) and start */
+  .runs :is(td, th):is(:nth-child(2), :nth-child(6)), .crawls :is(td, th):is(:nth-child(2), :nth-child(7)) { display: none; }
+  .crawls .only-stacked { display: block !important; }
+  .srcs--full :is(td, th):is(:nth-child(6), :nth-child(8)) { display: none; }
+  .pick :is(td, th):nth-child(4):not([colspan]) { display: none; }
+
+  .split, .split--json, .conn, .crawl-form, .desk, .shelf, .plan { grid-template-columns: minmax(0, 1fr); }
+  .cols3, .detail .cols3 { grid-template-columns: 1fr 1fr; }
+  .report .cols3 section:nth-child(2) { grid-row: span 2; }
+  .ticket, .shelf nav { position: static; max-height: none; }
+  .lands { scroll-margin-top: 12px; }
+  .under { grid-template-columns: 1fr; }
+  .keys-help { display: none; }
+  .has-send .body { padding-bottom: 0; }
+
+  .panes { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); grid-template-areas: "kept read" "calls calls"; }
+  .pane { padding-right: 20px; margin-right: 0; }
+  .pane--calls { padding: 0; }
+  .calls { columns: 2; column-gap: 32px; }
+  .calls li { break-inside: avoid; }
+  .reader { padding-left: 20px; }
+  .reader h2 { flex-basis: 100%; }
+}
+
+/* below 700 the drawings switch to their small composition */
+@media (max-width: 699px) {
+  .hero { --room: var(--room-s); }
+}
+
+/* 759 and down: the main links get a row of their own */
+@media (max-width: 759px) {
+  .top .wrap { flex-wrap: wrap; height: auto; padding-top: 10px; }
+  .top nav { order: 9; width: calc(100% + 22px); height: 48px; margin: 0 -11px; box-shadow: 0 1px 0 #ffffff2e; }
+  .top nav a::after { bottom: 0; }
+  .logo { margin-right: auto; }
+  .hero { padding-top: 124px; }
+  .hero--full { padding-top: 148px; }
+  .runs :is(td, th):nth-child(5), .crawls :is(td, th):nth-child(6) { display: none; }
+  .depart .bar .gap { display: none; }
+  .depart .bar > .icon-btn { margin-left: auto; }
+  .depart .bar:not(:has(.find)) h2 { flex: 1; }
+  .depart .bar:not(:has(.find)) .seg { order: 1; }
+
+  .tabs { display: grid; gap: 0; margin: 8px 0 22px; border: 0; }
+  .tabs__side { order: -1; margin: 0; padding: 8px 0 4px; }
+  .tabs__side .btn { flex: 1; padding-inline: 10px; }
+  .tabs__list { gap: 15px; margin: 0 calc(-1 * var(--side)); padding: 0 var(--side); border-bottom: 1px solid var(--line); }
+
+  .losses--hero > ol, .losses--row ol { grid-template-columns: 1fr; gap: 0; }
+  .losses ol > li, .losses--hero > ol > li { display: grid; grid-template-columns: 56px 1fr; gap: 2px 8px; padding: 11px 0; border-top: 1px solid var(--line); align-items: baseline; }
+  .losses ol > li:first-child { border: 0; }
+  .losses li > small, .losses li > .crates { grid-column: 2; }
+  .losses .crates { margin-top: 3px; }
+  .losses b { font-size: 21px; }
+}
+
+/* 599 and down, a phone: tables turn into rows that can be read, forms go to one column */
+@media (max-width: 599px) {
+  :root { --side: 16px; }
+  .only-phone { display: block !important; }
+  .not-phone { display: none; }
+  .body { padding-bottom: 44px; }
+  .body > * + * { margin-top: 26px; }
+  .hero { padding-top: 118px; }
+  .hero--full { padding-top: 134px; min-height: clamp(560px, 100vh, 780px); }
+  .hero h1 { font-size: 34px; }
+  .hero--full h1 { font-size: 42px; }
+  .hero__lead, .hero--full .hero__lead { font-size: 17px; }
+  .crumbs small { margin: 0; width: 100%; }
+  .hero .cmd { width: auto; }
+  .btns .btn--go { flex: 1 1 auto; }
+  .top .btn { padding-inline: 13px; }
+  .server { width: 44px; height: 44px; justify-content: center; padding: 0; gap: 0; }
+  .server span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sky-icon { width: 44px; height: 44px; margin: 0; }
+  .head { flex-wrap: wrap; }
+  .foot { gap: 10px; }
+  .find, .activity .find, .bar .find { width: 100%; }
+  .tally { gap: 8px 20px; }
+  .detail__title { font-size: 24px; }
+  .note { flex-wrap: wrap; }
+  .note__body { flex: 1 1 calc(100% - 80px); }
+  .note > .btn, .note > .link { margin-left: 32px; }
+
+  .body > .boards { margin-top: -37px; }
+  .boards b { font-size: 13px; padding: 3px 5px; box-shadow: inset 0 0 0 2px #2B4C8C; }
+  .boards b::before, .boards b::after { height: 12px; width: 3px; }
+  .boards b::before { left: 9px; }
+  .boards b::after { right: 9px; }
+  .strips i { margin: 0 2px; }
+  .lane { height: 136px; }
+  .lane .btn { padding-inline: 13px; }
+
+  /* a finished run is a small block: its name, then records and spend, then how it ended and what to do next */
+  .depart { padding: 8px 14px 12px; margin-inline: -6px; }
+  .depart .bar { padding-bottom: 10px; }
+  .depart .bar .find { flex: 1 1 200px; width: auto; margin: 0; }
+  .runs, .runs tbody { display: block; }
+  .runs thead { position: absolute; clip-path: inset(50%); }
+  .runs tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 0; border-top: 1px solid var(--line); align-items: center; }
+  .runs td { height: auto; padding: 0; border: 0; }
+  .runs td:not(:nth-child(2)):not(:nth-child(6)) { display: block; }
+  .runs td:nth-child(1) { grid-column: 1 / -1; }
+  .runs td:nth-child(4) { order: 1; }
+  .runs td:nth-child(5) { order: 2; color: var(--soft); text-align: right; }
+  .runs td:nth-child(3) { order: 3; }
+  .runs td:nth-child(7) { order: 4; }
+  .runs td:nth-child(4) small { display: inline; margin-left: 6px; }
+  .board td b { font-size: 15px; }
+  .board tbody tr:hover td { background: none; box-shadow: none !important; }
+  .crawls :is(td, th):is(:nth-child(5), :nth-child(8)) { display: none; }
+  .crawls :is(td, th):nth-child(4) { padding-right: 0; }
+  .crawls td:first-child a { font-size: 15px; }
+  .crawls :is(td, th):first-child { width: 54%; }
+  .crawls .flap i { width: 11.5px; }
+  .load .table { table-layout: fixed; }
+  .load .sk { max-width: 100%; }
+
+  .stops { margin-bottom: 30px; }
+  .stops li { padding-right: 4px; }
+  .stops b { font-size: 14.5px; }
+  .stops small { font-size: 14px; line-height: 1.25; }
+  .stops--tell { grid-template-columns: 1fr; }
+  .stops--tell li { padding: 0 0 20px 36px; }
+  .stops--tell li::before { left: 9px; top: 8px; bottom: -8px; right: auto; width: 4px; height: auto; }
+  .stops--tell li:last-child::before { display: none; }
+  .stops--tell b { font-size: 17px; }
+  .stops--tell small { font-size: 15.5px; }
+
+  .cols2, .cols3, .detail .cols3, .fields, .more { grid-template-columns: minmax(0, 1fr); }
+  .report .cols3 section:nth-child(2) { grid-row: auto; }
+  .fields { gap: 16px; }
+  .more { gap: 12px; }
+  .trio { gap: 10px; }
+  .kinds { grid-template-columns: 1fr 1fr; gap: 12px 0; }
+  .limits li { grid-template-columns: 94px 1fr minmax(80px, auto) 58px; gap: 6px; }
+  .limits i { margin-inline: 12px 8px; }
+
+  .table td { padding-right: 10px; }
+  .scroll-x > .table td:first-child { min-width: 0; }
+  .log td:first-child { width: 78px; white-space: nowrap; }
+  .log td:nth-child(2) { width: 46%; }
+  .srcs td:first-child { width: 50%; }
+  .table.srcs th { white-space: normal; }
+  .srcs :is(td, th):is(:nth-child(3), :last-child), .srcs--full :is(td, th):is(:nth-child(4), :nth-child(5)) { display: none; }
+  .wire :is(td, th):nth-child(2):not([colspan]) { display: none; }
+  .wire td:first-child { width: 104px; }
+  .wire .steps td:first-child { display: none; }
+  .wire .steps td { padding-left: 28px; }
+
+  /* approving: the switch, the source, its records and an arrow. The rest is behind the arrow */
+  .pick, .pick tbody, .pick thead { display: block; }
+  .pick thead tr, .pick .source { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto 44px; gap: 0 8px; align-items: center; border-top: 1px solid var(--line); }
+  .pick thead tr { border: 0; }
+  .pick :is(td, th), .pick .r + .end { border: 0; padding-inline: 0; }
+  .pick :is(.source td, thead th):is(:nth-child(3), :nth-child(5)) { display: none; }
+  .pick :is(td, th):first-child { width: auto; padding-left: 0; }
+  .pick .topic { display: flex; justify-content: space-between; gap: 12px; align-items: flex-end; }
+  .pick .topic th { padding-left: 0; flex: 1; }
+  .pick .steps, .pick .steps td { display: block; }
+  .pick .steps td:first-child { display: none; }
+  .pick .source--at td:first-child { box-shadow: none; }
+  .has-send .send-bar { gap: 12px; padding-block: 10px calc(12px + env(safe-area-inset-bottom)); }
+  .send-bar .btn { flex: 0 1 210px; }
+
+  .panes { grid-template-columns: minmax(0, 1fr); grid-template-areas: "kept" "read" "calls"; }
+  .calls { columns: 1; }
+  .pane { padding: 0; }
+  .reader { padding: 22px 0 0; margin-top: 20px; border: 0; border-top: 1px solid var(--line); scroll-margin-top: 8px; }
+  .reader__page { padding: 20px 18px; }
+}
+
+/* 389 and down: the smallest phones */
+@media (max-width: 389px) {
+  .top .wrap { gap: 2px; }
+  .logo { font-size: 20px; gap: 8px; }
+  .top .btn { padding-inline: 10px; gap: 5px; }
+  .limits i { margin-inline: 10px 6px; }
+  .flap i { width: 11.5px; font-size: 14.5px; }
+}
+/* a window this narrow has no room for the words on the button; its name stays for screen readers */
+@media (max-width: 349px) {
+  .top__new span { display: none; }
+}

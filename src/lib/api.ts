@@ -99,6 +99,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The server gave no answer at all, as opposed to an answer that says no. */
+export const isOffline = (error: unknown) => error != null && !(error instanceof ApiError);
+
 export function getApiKey(): string {
   try { return sessionStorage.getItem('adh_api_key') || ''; } catch { return ''; }
 }

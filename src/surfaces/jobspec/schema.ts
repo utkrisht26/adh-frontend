@@ -36,16 +36,32 @@ export function changeAt(draft: Draft, path: string[], value: unknown): Draft {
   return next;
 }
 
+const TYPES: Record<string, string> = { integer: 'a whole number', number: 'a number', string: 'text', array: 'a list', object: 'a group of settings', boolean: 'yes or no' };
+/** The validator's message as a person would say it. */
+function plainMessage(keyword: string, params: Record<string, unknown>, fallback = 'This value doesn’t fit.'): string {
+  if (keyword === 'required' || keyword === 'minLength' || keyword === 'minItems') return NEEDED;
+  if (keyword === 'minimum') return `This has to be ${Number(params.limit).toLocaleString()} or more`;
+  if (keyword === 'maximum') return `This has to be ${Number(params.limit).toLocaleString()} or less`;
+  if (keyword === 'type' && TYPES[String(params.type)]) return `This has to be ${TYPES[String(params.type)]}`;
+  if (keyword === 'enum' && Array.isArray(params.allowedValues)) return `Pick one of ${params.allowedValues.join(', ')}`;
+  if (keyword === 'additionalProperties') return `“${String(params.additionalProperty)}” isn’t a setting here`;
+  return fallback.charAt(0).toUpperCase() + fallback.slice(1);
+}
+
+export const NEEDED = 'This one is needed';
+export const isBlank = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length);
+export const valueAt = (draft: Draft, path: (string | number)[]) => path.reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), draft);
+
 export function schemaValidator(schema: object) {
   const validate = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
   return (draft: Draft): SpecIssue[] => {
     if (validate(draft)) return [];
-    return (validate.errors ?? []).filter((e) => e.keyword !== 'anyOf').map((e) => ({
+    return (validate.errors ?? []).filter((e) => e.keyword !== 'anyOf' && !(e.keyword === 'type' && e.params.type === 'null')).map((e) => ({
       path: [
         ...e.instancePath.split('/').filter(Boolean).map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~')),
         ...(e.keyword === 'required' ? [e.params.missingProperty] : []),
       ],
-      message: e.message ?? 'Invalid value',
+      message: plainMessage(e.keyword, e.params, e.message),
     }));
   };
 }

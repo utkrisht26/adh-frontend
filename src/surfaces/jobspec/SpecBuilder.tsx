@@ -1,33 +1,51 @@
-import { useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../lib/api';
 import type { JobSpec, JobSpecSaved, SpecBuilderSchema, SpecIssue, SpecValidationResult } from '../../lib/api';
-import { Button, Callout, ErrorState, LoadingState, PageHeader, Segmented } from '../../components/ui';
-import { Vial } from '../../components/Rack';
+import { formatCompact, formatDollars, formatDuration, plural } from '../../lib/format';
+import { limitHit } from '../../lib/outcome';
+import { STACKED, bringUp, still, useWindow } from '../../lib/window';
+import { FailedPage, LoadingPage, Page, type Crumb } from '../../app/Page';
+import { KindWagon } from '../../scene/Art';
+import { depot } from '../../scene/scenes';
+import { Button, Note, Segmented, SendBar } from '../../components/ui';
 import { SpecField } from './SpecField';
-import { changeAt, fieldId, schemaValidator } from './schema';
+import { CHOICES, MEDIA_ONLY, labelFor, sectionsOf, type FieldDef } from './fields';
+import { NEEDED, changeAt, fieldId, isBlank, schemaValidator, valueAt } from './schema';
 import type { Draft, SchemaNode } from './schema';
 
 interface Props { initialSpec?: JobSpec | JobSpecSaved; sourceRunId?: string; }
 const DRAFT_KEY = 'adh_jobspec_draft_v1';
-const PROFILE_GLYPH: Record<string, string> = { text: 'Aa', code: '{ }', image: '◩', video: '▷' };
-const PROFILE_HINT: Record<string, string> = { text: 'Questions with grounded answers', code: 'Functions that must pass tests', image: 'Pictures with checked captions', video: 'Clips with timed captions' };
-const SECTIONS = [
-  { title: 'Goal', fields: ['name', 'description', 'motivation', 'intended_uses', 'out_of_scope_uses', 'task_categories', 'languages', 'modality'] },
-  { title: 'Records and verification', fields: ['target_size', 'verifiability_tier', 'record_schema_ref', 'judge_config'] },
-  { title: 'Sources', fields: ['discovery', 'allowed_licenses', 'pii_policy'] },
-  { title: 'Generation', fields: ['generator_models', 'generation_params', 'diversity_strategy', 'dedup_policy'] },
-  { title: 'Delivery', fields: ['splits', 'decontaminate_against', 'output_format', 'delivery_layout', 'output_license', 'distribution_target', 'maintainer', 'emit_datasheet'] },
-  { title: 'Budget', fields: ['limits', 'job_id'] },
-];
+const KINDS: Record<string, [string, string]> = { text: ['Text', 'Questions and answers'], code: ['Code', 'Functions with tests'], image: ['Images', 'With checked captions'], video: ['Video', 'With timed captions'] };
+const RUNS: Crumb = { label: 'Runs', to: '/runs' };
+
+const crumbsOf = (sourceRunId?: string, name?: string): Crumb[] => (sourceRunId ? [RUNS, { label: name || 'The run', to: `/runs/${sourceRunId}` }, { label: 'Edit and run again' }] : [RUNS, { label: 'New run' }]);
 
 export function SpecBuilder(props: Props) {
   const query = useQuery({ queryKey: ['spec-builder-schema'], queryFn: api.getSpecBuilder, staleTime: 60_000 });
-  if (query.isPending) return <LoadingState label="Loading the job spec form" rows={8} />;
-  if (query.isError) return <div className="stack"><PageHeader title={props.sourceRunId ? 'Edit and run again' : 'New run'} back={{ to: '/runs', label: 'Runs' }} /><ErrorState title="Couldn’t load the job spec form from the server" error={query.error} retry={() => void query.refetch()} /></div>;
+  const crumbs = crumbsOf(props.sourceRunId, props.initialSpec?.name);
+  if (query.isPending) return <LoadingPage crumbs={crumbs} />;
+  if (!query.data) return <FailedPage title="Couldn’t load the form" gone="Couldn’t load the form" error={query.error} retry={() => void query.refetch()} crumbs={crumbs} back={props.sourceRunId ? { label: 'Back to the run', to: `/runs/${props.sourceRunId}` } : { label: 'Back to your runs', to: '/runs' }} />;
   return <Editor key={props.sourceRunId ?? 'new'} {...props} contract={query.data} />;
 }
+
+/** One line on what a part of the plan says now, for the list beside the form. */
+function summaries(d: Draft): string[] {
+  const words = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  const target = (d.target_size ?? {}) as Draft; const limits = (d.limits ?? {}) as Draft; const discovery = (d.discovery ?? {}) as Draft;
+  const tier = CHOICES.verifiability_tier[String(d.verifiability_tier)]?.slice(3).toLowerCase() ?? 'not chosen';
+  return [
+    KINDS[String(d.modality)]?.[0] ?? String(d.modality ?? 'Not chosen'),
+    String(d.name || 'Needs a name'),
+    `${targetWords(target)}, ${tier}`,
+    `${plural(words(discovery.channels).length, 'place')} to look, ${discovery.approval_gate === false ? 'no stop' : 'stops for you'}`,
+    words(d.generator_models).join(', ') || 'No writer model',
+    [d.output_format, d.output_license].filter(Boolean).join(', '),
+    [typeof limits.max_cost_usd === 'number' && formatDollars(limits.max_cost_usd), typeof limits.max_llm_tokens === 'number' && `${formatCompact(limits.max_llm_tokens)} tokens`, typeof limits.max_runtime_seconds === 'number' && formatDuration(limits.max_runtime_seconds)].filter(Boolean).join(', ') || 'None set',
+  ];
+}
+const targetWords = (t: Draft) => (typeof t.tokens === 'number' ? plural(t.tokens, 'token') : typeof t.records === 'number' ? plural(t.records, 'record') : 'No target yet');
 
 function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: SpecBuilderSchema }) {
   const [draft, setDraft] = useState<Draft>(() => structuredClone(initialSpec ?? contract.defaults) as Draft);
@@ -41,60 +59,92 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
   const [yaml, setYaml] = useState('');
   const [mode, setMode] = useState<'form' | 'yaml'>('form');
   const [epoch, setEpoch] = useState(0);
+  const [here, setHere] = useState(0);
   const generation = useRef(0);
+  const typedYaml = useRef(false);
+  const messages = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const stacked = useWindow(STACKED);
   const navigate = useNavigate();
   const queries = useQueryClient();
   const validateClient = useMemo(() => schemaValidator(contract.json_schema), [contract.json_schema]);
   const root = contract.json_schema as SchemaNode;
-  const limits = (draft.limits ?? {}) as Draft;
+  const sections = useMemo(() => sectionsOf(root), [root]);
+  const old = useQuery({ queryKey: ['run', sourceRunId], queryFn: () => api.getRun(sourceRunId!), enabled: !!sourceRunId, staleTime: 60_000, retry: false });
+  const hit = limitHit(old.data?.exit_reason, initialSpec?.limits);
+
+  // The list beside the form marks the part being read.
+  useEffect(() => {
+    if (mode === 'yaml') return;
+    const onScroll = () => {
+      let at = 0;
+      for (let i = 0; i <= sections.length; i++) { const el = document.getElementById(`sec-${i}`); if (el && el.getBoundingClientRect().top < 160) at = i; }
+      setHere(at);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [mode, sections.length]);
+
+  // On a smaller window that list is a row which scrolls sideways, so the marked part is kept in view.
+  useEffect(() => {
+    const row = list.current; const button = row?.children[here] as HTMLElement | undefined;
+    if (row && button && row.scrollWidth > row.clientWidth) row.scrollTo?.({ left: button.offsetLeft - 16, behavior: still() ? 'auto' : 'smooth' });
+  }, [here]);
 
   function resetValidation() {
     generation.current += 1;
     setResult(null); setIssues([]); setFailure(''); setNotice('');
   }
   function update(path: string[], value: unknown) {
-    resetValidation(); setDraft((d) => changeAt(d, path, value));
+    resetValidation(); setDraft(d => changeAt(d, path, value));
   }
   function replaceDraft(next: Draft) {
-    resetValidation(); setDraft(structuredClone(next)); setRaw({}); setJsonErrors({}); setEpoch((v) => v + 1);
+    resetValidation(); setDraft(structuredClone(next)); setRaw({}); setJsonErrors({}); setEpoch(v => v + 1); typedYaml.current = false;
   }
   function editJson(path: string[], text: string) {
     const key = path.join('.');
-    setRaw((v) => ({ ...v, [key]: text }));
+    setRaw(v => ({ ...v, [key]: text }));
     resetValidation();
     try {
       const value = JSON.parse(text);
-      setDraft((d) => changeAt(d, path, value));
-      setJsonErrors((v) => { const next = { ...v }; delete next[key]; return next; });
-    } catch { setJsonErrors((v) => ({ ...v, [key]: 'Enter valid JSON.' })); }
+      setDraft(d => changeAt(d, path, value));
+      setJsonErrors(v => { const next = { ...v }; delete next[key]; return next; });
+    } catch { setJsonErrors(v => ({ ...v, [key]: 'This isn’t valid JSON yet' })); }
   }
-  function focusIssue(issue: SpecIssue) {
+  /** Goes to the setting, or to the nearest group around it that is on the page. */
+  function focusPath(path: (string | number)[]) {
     setMode('form');
     requestAnimationFrame(() => {
-      const node = document.getElementById(fieldId(issue.path ?? []));
+      let node: HTMLElement | null = null;
+      for (let n = path.length; n > 0 && !node; n--) node = document.getElementById(fieldId(path.slice(0, n)));
       if (!node) return;
-      let parent = node.parentElement;
-      while (parent) { if (parent instanceof HTMLDetailsElement) parent.open = true; parent = parent.parentElement; }
-      node.scrollIntoView({ behavior: 'auto', block: 'center' });
-      const control = node.matches('input,textarea,select') ? node : node.querySelector('input,textarea,select');
-      if (control instanceof HTMLElement) control.focus();
+      node.scrollIntoView?.({ behavior: 'auto', block: 'center' });
+      const control = node.matches('input,textarea,select,button') ? node : node.querySelector('input,textarea,select,button');
+      if (control instanceof HTMLElement) control.focus({ preventScroll: true });
     });
   }
+  const goTo = (i: number) => { setMode('form'); requestAnimationFrame(() => bringUp(document.getElementById(`sec-${i}`))); };
+  const showMessages = () => requestAnimationFrame(() => messages.current?.scrollIntoView?.({ behavior: still() ? 'auto' : 'smooth', block: 'center' }));
+
+  /** An empty setting only needs saying so, whatever the check calls it. */
+  const plain = (list: SpecIssue[]) => list.map(e => ((e.path ?? []).length && isBlank(valueAt(draft, e.path!)) ? { ...e, message: NEEDED } : e));
+
   async function check(action: 'validate' | 'export' | 'start') {
     const local = [...validateClient(draft), ...Object.entries(jsonErrors).map(([key, message]) => ({ path: key.split('.'), message }))];
-    if (local.length) { setIssues(local); setResult(null); focusIssue(local[0]); return; }
+    if (local.length) { setIssues(plain(local)); setResult(null); setMode('form'); showMessages(); return; }
     const revision = generation.current;
     setBusy(true); setFailure(''); setNotice('');
     try {
       const report = await api.validateSpec(draft);
       if (revision !== generation.current) return;
-      setResult(report); setIssues(report.errors ?? []);
-      if (!report.valid || !report.spec) { if (report.errors?.[0]) focusIssue(report.errors[0]); return; }
-      setYaml(report.yaml_text ?? '');
+      setResult(report); setIssues(plain(report.errors ?? []));
+      if (!report.valid || !report.spec) { setMode('form'); showMessages(); return; }
+      setYaml(report.yaml_text ?? ''); typedYaml.current = false;
+      if (action === 'validate') showMessages();
       if (action === 'export') {
         const url = URL.createObjectURL(new Blob([report.yaml_text ?? ''], { type: 'application/yaml' }));
         const a = document.createElement('a'); a.href = url; a.download = `${String(draft.name || 'job-spec').replace(/[^a-z0-9_-]+/gi, '-')}.yaml`; a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000); setNotice('Spec is valid. YAML downloaded.');
+        setTimeout(() => URL.revokeObjectURL(url), 1000); setNotice('The YAML file is downloaded');
       }
       if (action === 'start') {
         const validated = report.spec as JobSpec;
@@ -103,8 +153,20 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
         await queries.invalidateQueries({ queryKey: ['runs'] });
         navigate(`/runs/${run.run_id}`);
       }
-    } catch (e) { setFailure((e as Error).message); }
+    } catch (e) { setFailure((e as Error).message); showMessages(); }
     finally { setBusy(false); }
+  }
+  /** Opens the plan as text. The server writes the YAML once the plan checks out; until then it shows as JSON, which it reads too. */
+  async function openYaml() {
+    setMode('yaml');
+    if (typedYaml.current) return;
+    setYaml(JSON.stringify(draft, null, 2));
+    if (Object.keys(jsonErrors).length || validateClient(draft).length) return;
+    const revision = generation.current;
+    try {
+      const report = await api.validateSpec(draft);
+      if (revision === generation.current && !typedYaml.current && report.yaml_text) setYaml(report.yaml_text);
+    } catch { /* The JSON stays. */ }
   }
   async function importYaml() {
     const revision = generation.current;
@@ -114,27 +176,36 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
       if (revision !== generation.current) return;
       if (report.draft) { replaceDraft(report.draft); setMode('form'); }
       setResult(report); setIssues(report.errors ?? []);
-      setNotice(report.valid ? 'YAML imported and validated.' : 'YAML needs correction. Review the errors below.');
-    } catch (e) { setFailure((e as Error).message); }
+      setNotice(report.valid ? 'The form now holds your YAML' : 'Your YAML needs a few fixes');
+      showMessages();
+    } catch (e) { setFailure((e as Error).message); showMessages(); }
     finally { setBusy(false); }
   }
   function saveDraft() {
-    if (Object.keys(jsonErrors).length) { setFailure('Correct invalid JSON before saving the draft.'); return; }
-    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); setNotice('Draft saved in this browser.'); }
-    catch { setFailure('Browser storage is unavailable. Export YAML to keep a copy.'); }
+    if (Object.keys(jsonErrors).length) { setFailure('Some JSON in the form isn’t valid yet. Fix it, then save.'); showMessages(); return; }
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); setNotice('Your draft is saved in this browser'); }
+    catch { setFailure('This browser won’t store drafts. Download the YAML to keep a copy.'); }
+    showMessages();
   }
   function restoreDraft() {
     try {
       const saved = localStorage.getItem(DRAFT_KEY);
-      if (!saved) { setNotice('No saved draft in this browser.'); return; }
+      if (!saved) { setNotice('There is no saved draft in this browser'); return; }
       const value = JSON.parse(saved);
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
-      replaceDraft(value); setNotice('Saved draft restored. Validate it before starting.');
-    } catch { setFailure('The saved draft could not be restored. Import a YAML file instead.'); }
+      replaceDraft(value); setNotice('Your draft is back in the form');
+    } catch { setFailure('The saved draft can’t be read. If you have a YAML file of it, open that instead.'); }
+  }
+  async function openFile(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.size > 200_000) setFailure('That file is larger than 200 KB, so it probably isn’t a plan.');
+    else try { setYaml(await file.text()); typedYaml.current = true; } catch { setFailure('Couldn’t read that file.'); }
+    input.value = '';
   }
 
   function applyProfile(modality: string) {
-    const profile = contract.profiles.find((p) => p.modality === modality);
+    const profile = contract.profiles.find(p => p.modality === modality);
     if (!profile) return;
     const media = ['image', 'video'].includes(profile.modality);
     const discovery = (draft.discovery ?? {}) as Draft;
@@ -145,99 +216,90 @@ function Editor({ initialSpec, sourceRunId, contract }: Props & { contract: Spec
     });
   }
 
-  const sectionErrors = (fields: readonly string[]) => issues.filter((e) => fields.includes(String((e.path ?? [])[0]))).length;
-  const startLabel = sourceRunId ? 'Start new run' : 'Start discovery';
   const discovery = (draft.discovery ?? {}) as Draft;
   const channels = Array.isArray(discovery.channels) ? (discovery.channels as string[]) : [];
-  const target = (draft.target_size ?? {}) as Draft;
+  const limits = (draft.limits ?? {}) as Draft;
+  const media = channels.includes('media');
+  const visible = (f: FieldDef) => {
+    const key = f.path.join('.');
+    if (key.startsWith(MEDIA_ONLY) && !media && isBlank(valueAt(draft, f.path))) return false;
+    // A group that is switched off hides its settings.
+    return !(f.path.length > 1 && valueAt(draft, f.path.slice(0, -1)) === null);
+  };
+  const parts = ['What it carries', ...sections.map(s => s.title)];
+  const partOf = (e: SpecIssue) => { const p = (e.path ?? []).join('.'); const top = p.split('.')[0]; const i = sections.findIndex(s => s.fields.some(f => f.path.join('.') === p)); return i >= 0 ? i + 1 : top === 'modality' ? 0 : sections.findIndex(s => s.fields.some(f => f.path[0] === top)) + 1; };
+  const sums = summaries(draft);
   const splits = draft.splits && typeof draft.splits === 'object' ? Object.keys(draft.splits as object) : [];
-  const steps = [
-    { label: 'Discover', text: channels.length ? `Searches ${channels.join(', ')}.` : 'Searches the channels in the spec.' },
-    { label: 'Approve', text: discovery.approval_gate === false ? 'Skipped. Every source found is gathered.' : 'Waits for you to choose sources.' },
-    { label: 'Gather', text: limits.max_pages_scraped ? `Up to ${Number(limits.max_pages_scraped).toLocaleString()} pages.` : 'Fetches the approved sources.' },
-    { label: 'Build', text: target.records ? `${Number(target.records).toLocaleString()} records, verified and judged.` : target.tokens ? `${Number(target.tokens).toLocaleString()} tokens of records.` : 'Generates and checks records.' },
-    { label: 'Ship', text: `${String(draft.output_format ?? 'Files')}${splits.length ? ` with ${splits.join(', ')} splits` : ''}.` },
+  const route = [
+    ['Discover', channels.length ? `Looks in ${plural(channels.length, 'place')}` : 'Nowhere to look yet'],
+    ['Approve', discovery.approval_gate === false ? 'Does not stop' : 'Stops for you'],
+    ['Gather', typeof limits.max_pages_scraped === 'number' && limits.max_pages_scraped > 0 ? `Up to ${plural(limits.max_pages_scraped, 'page')}` : 'The sources you send'],
+    ['Build', targetWords((draft.target_size ?? {}) as Draft)],
+    ['Ship', `${String(draft.output_format || 'Files')}${splits.length > 1 ? `, split into ${splits.join(', ')}` : ''}`],
   ];
-  return <div className="spec">
-    <PageHeader
-      title={sourceRunId ? 'Edit and run again' : 'New run'}
-      back={sourceRunId ? { to: `/runs/${sourceRunId}`, label: 'Back to run' } : { to: '/runs', label: 'Runs' }}
-      meta={sourceRunId ? <span>Starts a new run from <span className="data">{sourceRunId}</span>. The original stays as it was.</span> : <span>Describe the dataset. Discovery runs first and waits for your approval before gathering anything.</span>}
-      actions={<>
-        <Button variant="ghost" disabled={busy} onClick={saveDraft}>Save draft</Button>
-        <Button variant="ghost" disabled={busy} onClick={restoreDraft}>Restore draft</Button>
-        <Segmented<'form' | 'yaml'> label="Editor" value={mode} onChange={(m) => !busy && setMode(m)} items={[{ value: 'form', label: 'Form' }, { value: 'yaml', label: 'YAML' }]} />
-      </>}
-    />
-    <div className="spec__messages">
-      {failure && <Callout title="Something went wrong" onDismiss={() => setFailure('')}>{failure}</Callout>}
-      {notice && <Callout tone="info" title={notice} onDismiss={() => setNotice('')} />}
-      {Object.values(contract.model_overrides).some((v) => v.length) && <Callout tone="human" title="The server overrides some model settings">
-        {Object.entries(contract.model_overrides).filter(([, v]) => v.length).map(([key, values]) => <p key={key}>{key.replaceAll('_', ' ')}: <span className="data">{values.join(', ')}</span></p>)}
-        <p>These take precedence over the model fields below.</p>
-      </Callout>}
-      {issues.length > 0 && <Callout title={`Fix ${issues.length} ${issues.length === 1 ? 'problem' : 'problems'} before starting`}>
-        <ul className="issues">{issues.map((e, i) => <li key={i}><button type="button" className="link" onClick={() => focusIssue(e)}>{(e.path ?? []).length ? <span className="data">{(e.path ?? []).join('.')}</span> : null} {e.message}</button></li>)}</ul>
-      </Callout>}
-      {result?.valid && <Callout tone="ok" title="Spec is valid">Schema and verification checks passed. Review the warnings, then start.</Callout>}
-      {result?.warnings?.length ? <Callout tone="human" title="Worth a look before starting"><ul className="issues">{result.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></Callout> : null}
-    </div>
-    <form noValidate onSubmit={(e) => { e.preventDefault(); void check(result?.valid ? 'start' : 'validate'); }}>
-      {mode === 'form' && <div className="profiles" role="group" aria-label="Start from">
-        <p className="profiles__label" aria-hidden="true">Start from</p>
-        <div className="profiles__grid">{contract.profiles.map((p) => <button key={p.modality} type="button" className="profile" aria-label={p.label} aria-pressed={draft.modality === p.modality} aria-describedby={`profile-${p.modality}`} disabled={busy} onClick={() => applyProfile(p.modality)}>
-          <span className="profile__glyph" aria-hidden="true">{PROFILE_GLYPH[p.modality] ?? p.modality.slice(0, 2)}</span>
-          <span className="profile__name">{p.label}</span>
-          <span className="profile__hint" id={`profile-${p.modality}`}>{PROFILE_HINT[p.modality] ?? `Tier ${p.verifiability_tier} checks`}</span>
-        </button>)}</div>
-        <p className="field__hint">Sets modality, record schema, verification tier and channels. Keeps everything else.</p>
-      </div>}
-      {mode === 'yaml' ? <fieldset disabled={busy} className="card spec__yaml">
-        <div className="field">
-          <label className="field__label" htmlFor="spec-yaml-file">Open a YAML or JSON file</label>
-          <input id="spec-yaml-file" type="file" accept=".yaml,.yml,.json" onChange={async (e) => {
-            const file = e.target.files?.[0];
-            if (!file) return;
-            if (file.size > 200_000) { setFailure('Choose a spec file smaller than 200 KB.'); return; }
-            try { setYaml(await file.text()); } catch { setFailure('Couldn’t read that file.'); }
-            e.target.value = '';
-          }} />
+  const caps = [typeof limits.max_cost_usd === 'number' && formatDollars(limits.max_cost_usd), typeof limits.max_llm_tokens === 'number' && `${formatCompact(limits.max_llm_tokens)} tokens`, typeof limits.max_runtime_seconds === 'number' && formatDuration(limits.max_runtime_seconds)].filter(Boolean) as string[];
+  const overrides = Object.entries(contract.model_overrides).filter(([, v]) => v.length);
+  const kindIssues = issues.filter(e => (e.path ?? [])[0] === 'modality');
+
+  const next = busy ? 'Checking…' : !result?.valid ? 'Check the plan' : sourceRunId ? 'Start the new run' : 'Start looking for sources';
+
+  return <Page art={depot(String(draft.modality ?? ''))} height={270} className="has-send" crumbs={crumbsOf(sourceRunId, old.data?.job_id ?? initialSpec?.name)}
+    title={sourceRunId ? 'Send it out again' : 'Plan a new train'}
+    lead={sourceRunId ? 'This makes a new run. The old one stays as it was.' : discovery.approval_gate === false ? 'It looks for sources first, then goes on by itself.' : 'It looks for sources first, then stops for you.'}>
+    <form id="plan" className="wrap plan" noValidate onSubmit={e => { e.preventDefault(); if (mode === 'form') void check(result?.valid ? 'start' : 'validate'); }}>
+      <nav className="secs" aria-label="Parts of the plan" ref={list}>{parts.map((t, i) => {
+        const n = issues.filter(e => partOf(e) === i).length;
+        return <button key={t} type="button" className={[mode === 'form' && here === i && 'is-here', n > 0 && 'is-bad'].filter(Boolean).join(' ') || undefined} onClick={() => goTo(i)}><i aria-hidden="true" /><b>{t}</b><small>{n ? `${n} to fix` : sums[i]}</small></button>;
+      })}</nav>
+
+      <div className="form">
+        <div className="form__notes" ref={messages}>
+          {failure && <Note tone="bad" title="That didn’t work" onDismiss={() => setFailure('')}><p className="break">{failure}</p></Note>}
+          {notice && <Note tone={issues.length ? 'warn' : 'good'} title={notice} onDismiss={() => setNotice('')} />}
+          {overrides.length > 0 && <Note title="The server picks some models itself">{overrides.map(([key, values]) => <p key={key}>{key === 'generator_models' ? 'Writer models' : key === 'judge_models' ? 'Judge models' : key.replaceAll('_', ' ')}: <b className="break">{values.join(', ')}</b></p>)}<p>It uses these instead of the ones in the form.</p></Note>}
+          {issues.length > 0 && <Note tone="bad" title={`Fix ${issues.length} ${issues.length === 1 ? 'thing' : 'things'} first`}>
+            <div className="chips">{issues.map((e, i) => { const path = e.path ?? []; return path.length ? <button key={i} type="button" className="chip" title={e.message} onClick={() => focusPath(path)}>{labelFor(path)}</button> : <p key={i} className="break">{e.message}</p>; })}</div>
+          </Note>}
+          {result?.valid && <Note tone="good" title="The plan checks out"><p>Look over the route, then start.</p></Note>}
+          {!!result?.warnings?.length && <Note title="Worth a look first">{result.warnings.map((w, i) => <p key={i} className="break">{w}</p>)}</Note>}
+          {hit && <Note title={`It ran out of ${hit.ranOutOf} last time`} action={<button type="button" className="link" onClick={() => focusPath(['limits', hit.field])}>Go to that limit</button>}><p>{hit.shown ? `The limit was ${hit.shown}. ` : ''}Raise it under Limits to get further.</p></Note>}
         </div>
-        <div className="field">
-          <label className="field__label" htmlFor="spec-yaml">YAML</label>
-          <textarea id="spec-yaml" rows={24} className="code-input" spellCheck={false} value={yaml} onChange={(e) => setYaml(e.target.value)} />
-          <p className="field__hint">Applying replaces everything in the form. Validating the form refreshes this view.</p>
-        </div>
-        <div><Button variant="primary" disabled={!yaml.trim()} onClick={importYaml}>Apply YAML to form</Button></div>
-      </fieldset> : <div className="spec__layout">
-        <nav className="spec__nav" aria-label="Spec sections">
-          <ol className="spec__toc">{SECTIONS.map((section) => { const n = sectionErrors(section.fields); return <li key={section.title}><a href={`#sec-${section.title}`} className={n > 0 ? 'spec__toc-bad' : undefined} onClick={(e) => { e.preventDefault(); document.getElementById(`sec-${section.title}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}><span className="spec__toc-dot" aria-hidden="true" />{section.title}{n > 0 && <span className="tab-count bad-count">{n}</span>}</a></li>; })}</ol>
-        </nav>
-        <fieldset disabled={busy} className="spec__sections">
-          {SECTIONS.map((section) => <section className="card spec__section" key={section.title} id={`sec-${section.title}`}>
-            <div className="card__head"><h2 className="card__title spec__section-title">{section.title}</h2></div>
-            <div className="card__body spec__fields">{section.fields.map((name) => root.properties?.[name] && <SpecField key={`${epoch}-${name}`} root={root} node={root.properties[name]} path={[name]} value={draft[name]} onChange={update} onJson={editJson} raw={raw} issues={issues} required={root.required?.includes(name)} />)}</div>
-          </section>)}
+
+        <fieldset disabled={busy}>
+          <section id="sec-0">
+            <div className="head"><h2>What will it carry?</h2><Button onClick={restoreDraft}>Restore my draft</Button>
+              <Segmented<'form' | 'yaml'> label="Edit as" value={mode} onChange={m => (m === 'yaml' ? void openYaml() : setMode('form'))} items={[{ value: 'form', label: 'Form' }, { value: 'yaml', label: 'YAML' }]} /></div>
+            <div className="kinds" id={fieldId(['modality'])} role="group" aria-label="What will it carry?" aria-describedby="spec-modality-errors">{contract.profiles.map(p => <button key={p.modality} type="button" aria-pressed={draft.modality === p.modality} title={p.label} onClick={() => applyProfile(p.modality)}>
+              <KindWagon kind={p.modality} on={draft.modality === p.modality} /><b>{KINDS[p.modality]?.[0] ?? p.label}</b><small>{KINDS[p.modality]?.[1] ?? p.label}</small></button>)}</div>
+            {!contract.profiles.some(p => p.modality === draft.modality) && <p className="hint">This plan carries “{String(draft.modality)}”, which has no wagon here. It is kept unless you pick another.</p>}
+            <div id="spec-modality-errors" className="field">{kindIssues.map((e, i) => <em key={i}>{e.message}</em>)}</div>
+          </section>
+
+          {mode === 'yaml' ? <section>
+            <div className="head"><h2>The plan as YAML</h2><span className="btn file-open">Open a YAML or JSON file<input id="spec-yaml-file" type="file" aria-label="Open a YAML or JSON file" accept=".yaml,.yml,.json" onChange={e => void openFile(e.target)} /></span></div>
+            <div className="field"><textarea id="spec-yaml" rows={24} className="mono" aria-label="YAML" spellCheck={false} value={yaml} onChange={e => { typedYaml.current = true; setYaml(e.target.value); }} /><small>Using this replaces everything in the form.</small></div>
+            <div className="btns"><Button kind="go" disabled={!yaml.trim()} onClick={() => void importYaml()}>Use this YAML</Button></div>
+          </section> : sections.map((s, i) => <section key={s.title} id={`sec-${i + 1}`}><h2>{s.title}</h2><div className="fields">
+            {s.fields.filter(visible).map((f, n, list) => { const parent = f.path.length > 1 ? f.path.slice(0, -1) : null; const first = parent && list.findIndex(x => x.path.slice(0, -1).join('.') === parent.join('.')) === n; const own = parent ? issues.filter(e => (e.path ?? []).join('.') === parent.join('.')) : [];
+              const isGroup = parent && s.fields.some(x => x.path.join('.') === parent.join('.'));
+              return <Fragment key={`${epoch}-${f.path.join('.')}`}>
+                {first && !isGroup && own.length > 0 && <div id={fieldId(parent)} className="field field--full">{own.map((e, k) => <em key={k}>{e.message}</em>)}</div>}
+                <SpecField def={f} root={root} draft={draft} onChange={update} onJson={editJson} raw={raw} issues={issues} groupDefault={valueAt(contract.defaults, f.path)} />
+              </Fragment>; })}
+          </div></section>)}
         </fieldset>
-        <aside className="spec__next card" aria-label="What happens next">
-          <h2 className="card__title">What happens next</h2>
-          <ol className="next-steps">{steps.map((step) => <li key={step.label}><Vial state="todo" /><span><span className="next-steps__label">{step.label}</span><span className="next-steps__text">{step.text}</span></span></li>)}</ol>
-          <p className="spec__ceilings">Stops at {limits.max_cost_usd != null ? `$${Number(limits.max_cost_usd).toLocaleString()}` : 'no cost ceiling'}{limits.max_runtime_seconds ? ` or ${Math.round(Number(limits.max_runtime_seconds) / 60).toLocaleString()} minutes` : ''}, whichever comes first.</p>
-        </aside>
-      </div>}
-      <div className="actionbar">
-        <div className="actionbar__inner">
-          <div className="actionbar__status">{issues.length > 0
-            ? <span className="actionbar__msg actionbar__msg--bad"><span className="actionbar__dot" aria-hidden="true" />{issues.length} {issues.length === 1 ? 'problem' : 'problems'} to fix</span>
-            : result?.valid ? <span className="actionbar__msg actionbar__msg--ok"><span className="actionbar__dot" aria-hidden="true" />Valid. Ready to start.</span>
-            : <span className="actionbar__msg"><span className="faint">Ceilings</span> <strong className="num">{Number(limits.max_llm_tokens ?? 0).toLocaleString()} tokens</strong> <strong className="num">${Number(limits.max_cost_usd ?? 0).toLocaleString()}</strong></span>}</div>
-          <div className="toolbar">
-            <Button variant="ghost" disabled={busy} onClick={() => check('validate')}>Validate</Button>
-            <Button disabled={busy} onClick={() => check('export')}>Download YAML</Button>
-            <Button type="submit" variant="primary" disabled={busy || mode === 'yaml'}>{busy ? 'Working…' : !result?.valid ? 'Validate and review' : startLabel}</Button>
-          </div>
-        </div>
       </div>
+
+      <aside className="ticket" aria-label="Its route">
+        <h2>Its route</h2>
+        <ol className="route">{route.map(([stage, text]) => <li key={stage} className={stage === 'Approve' && discovery.approval_gate !== false ? 'route__stop' : undefined}><i aria-hidden="true" /><b>{stage}</b><small className="break">{text}</small></li>)}</ol>
+        {!stacked && <Button type="submit" kind="go" big disabled={busy || mode === 'yaml'}>{next}</Button>}
+        <div className="two"><Button disabled={busy} onClick={saveDraft}>Save a draft</Button><Button disabled={busy || mode === 'yaml'} onClick={() => void check('export')}>Download YAML</Button></div>
+        <p className="hint">{mode === 'yaml' ? 'Use the YAML first, then check the plan.' : caps.length ? `It stops at ${caps.length > 1 ? `${caps.slice(0, -1).join(', ')} or ${caps[caps.length - 1]}, whichever comes first` : caps[0]}.` : 'It has no limits, so it runs until it is done.'}</p>
+      </aside>
     </form>
-  </div>;
+    {stacked && <SendBar bad={issues.length > 0} total={mode === 'yaml' ? 'Use the YAML first' : issues.length ? `${issues.length} to fix` : result?.valid ? 'Checks out' : 'Not checked yet'}>
+      <Button type="submit" form="plan" kind="go" disabled={busy || mode === 'yaml'}>{next}</Button>
+    </SendBar>}
+  </Page>;
 }

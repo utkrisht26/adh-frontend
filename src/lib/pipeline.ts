@@ -1,4 +1,4 @@
-import type { DatasetSummary } from './api';
+import type { DatasetSummary, RunListItem } from './api';
 
 export const ACTIVE_RUN_STATUSES = ['discovering', 'awaiting_approval', 'acquiring', 'building'];
 export const TERMINAL_RUN_STATUSES = ['succeeded', 'failed', 'cancelled'];
@@ -9,32 +9,44 @@ export interface Stage { key: string; label: string; state: StageState; note?: s
 export const STAGE_LABELS = ['Discover', 'Approve', 'Gather', 'Build', 'Ship'] as const;
 
 /**
- * Where a run sits on the five-stage pipeline. `hasDataset` is only known on the
- * run page (from GET /dataset); in lists it is left undefined. `reachedStage` lets
- * a stopped run mark the stage it stopped in when the caller can infer it.
+ * Where a run sits on the five-stage line. `hasDataset` null means it isn't known yet.
+ * A stopped run is placed at the furthest stage it is known to have reached: `hasPlan`
+ * says discovery finished and gathering began, `hasDataset` that it got to the build.
+ * `nothing` is a run that ended normally without a single source gathered.
  */
-export function runStages(status: string, opts: { hasDataset?: boolean | null; hasPlan?: boolean } = {}): Stage[] {
+export function runStages(status: string, opts: { hasDataset?: boolean | null; hasPlan?: boolean; nothing?: boolean } = {}): Stage[] {
   const states: StageState[] = ['todo', 'todo', 'todo', 'todo', 'todo'];
   const notes: (string | undefined)[] = [];
   const fill = (n: number) => { for (let i = 0; i < n; i++) states[i] = 'done'; };
   switch (status) {
-    case 'discovering': states[0] = 'current'; notes[0] = 'Searching'; break;
-    case 'awaiting_approval': fill(1); states[1] = 'waiting'; notes[1] = 'Your review'; break;
-    case 'acquiring': fill(2); states[2] = 'current'; notes[2] = 'Fetching'; break;
-    case 'building': fill(3); states[3] = 'current'; notes[3] = 'Generating'; break;
+    case 'discovering': states[0] = 'current'; break;
+    case 'awaiting_approval': fill(1); states[1] = 'waiting'; break;
+    case 'acquiring': fill(2); states[2] = 'current'; break;
+    case 'building': fill(3); states[3] = 'current'; break;
     case 'succeeded':
-      if (opts.hasDataset) { fill(5); notes[4] = 'Ready'; }
+      if (opts.hasDataset) fill(5);
+      else if (opts.nothing) { fill(2); states[2] = 'stopped'; notes[2] = 'Nothing came in'; }
       else if (opts.hasDataset === null) fill(3); // still checking whether a dataset exists
-      else { fill(3); states[3] = 'waiting'; notes[3] = 'Ready to build'; }
+      else { fill(3); states[3] = 'waiting'; }
       break;
     case 'failed':
     case 'cancelled': {
       const at = opts.hasDataset ? 3 : opts.hasPlan ? 2 : 0;
-      fill(at); states[at] = 'stopped'; notes[at] = status === 'failed' ? 'Failed' : 'Cancelled';
+      fill(at); states[at] = 'stopped';
+      if (status === 'cancelled') notes[at] = 'Cancelled here';
       break;
     }
   }
   return STAGE_LABELS.map((label, i) => ({ key: label.toLowerCase(), label, state: states[i], note: notes[i] }));
+}
+
+/** The same for a row of the runs list, which carries no plan: pages gathered, or gathering that failed, say how far it got. */
+export function listStages(run: RunListItem): Stage[] {
+  return runStages(run.status, {
+    hasDataset: run.records === undefined ? null : run.records !== null,
+    hasPlan: (run.metrics?.pages_scraped ?? 0) > 0 || run.exit_reason === 'acquisition_error',
+    nothing: run.exit_reason === 'no_sources',
+  });
 }
 
 export function statusLabel(status: string): string {
@@ -46,28 +58,19 @@ export function statusLabel(status: string): string {
   return labels[status] ?? status.replaceAll('_', ' ');
 }
 
-export type StatusTone = 'active' | 'human' | 'ok' | 'bad' | 'idle';
-export function statusTone(status: string): StatusTone {
-  if (status === 'awaiting_approval') return 'human';
-  if (['discovering', 'acquiring', 'building', 'running', 'queued'].includes(status)) return 'active';
-  if (['succeeded', 'kept', 'saturated'].includes(status)) return 'ok';
-  if (['failed', 'dropped'].includes(status)) return 'bad';
-  return 'idle';
-}
-
 /** Where generated records went. Groups follow the build pipeline order. */
 export const DROP_GROUPS = [
-  { key: 'generation', label: 'Novelty & quality filters', fields: ['dropped_novelty', 'dropped_quality'] },
-  { key: 'verifier', label: 'Deterministic verifier', fields: ['dropped_verifier'] },
-  { key: 'jury', label: 'LLM jury', fields: ['dropped_jury'] },
-  { key: 'cleaning', label: 'Duplicates, PII & eval overlap', fields: ['duplicates', 'pii_dropped', 'contaminated'] },
-  { key: 'dead', label: 'Dead-lettered', fields: ['dead_lettered'] },
+  { key: 'generation', label: 'Not new, or weak writing', fields: ['dropped_novelty', 'dropped_quality'] },
+  { key: 'verifier', label: 'Failed the automatic checks', fields: ['dropped_verifier'] },
+  { key: 'jury', label: 'Turned down by the judges', fields: ['dropped_jury'] },
+  { key: 'cleaning', label: 'Duplicates, personal details, test overlap', fields: ['duplicates', 'pii_dropped', 'contaminated'] },
+  { key: 'dead', label: 'Could not be processed', fields: ['dead_lettered'] },
 ] as const;
 
 export const DROP_FIELD_LABELS: Record<string, string> = {
-  dropped_novelty: 'Not novel', dropped_quality: 'Low quality', dropped_verifier: 'Failed verifier',
-  dropped_jury: 'Rejected by jury', duplicates: 'Duplicates', pii_dropped: 'PII removed',
-  contaminated: 'Eval overlap', dead_lettered: 'Dead-lettered',
+  dropped_novelty: 'not new', dropped_quality: 'weak', dropped_verifier: 'failed a check',
+  dropped_jury: 'turned down', duplicates: 'duplicates', pii_dropped: 'with personal details',
+  contaminated: 'in a test set', dead_lettered: 'not processed',
 };
 
 export interface Attrition {
